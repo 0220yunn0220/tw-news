@@ -140,7 +140,7 @@ def collect(since):
                     continue
                 items.append({
                     "source": source, "section": "Google新聞", "time": t,
-                    "title": to_traditional(title), "link": e.get("link", ""), "summary": "",
+                    "title": to_traditional(title) if srch.get("simplified") else title, "link": e.get("link", ""), "summary": "",
                     "force_category": srch.get("category"),
                     "score": sum(1 for w in require if w in low),
                 })
@@ -197,7 +197,10 @@ def classify(items):
                 continue  # 標題沒中，內文至少要中 2 個才算
             if c.get("require_any") and not any(w in text for w in c["require_any"]):
                 continue
+            if any(w in title for w in c.get("exclude_title", [])):
+                break  # 屬於這個分類但是非商業新聞（贊助、活動等），整則不收
             score = title_hits * 3 + body_hits
+            score += 2 * sum(1 for w in c.get("boost", []) if w in title)
             if it["section"] in c.get("bonus_sections", []):
                 score += 2
             score += len(it["also"]) * 2  # 多家媒體報導 = 較重要
