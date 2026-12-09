@@ -6,24 +6,45 @@ on:
     - cron: "17 23 * * 0-4"
   workflow_dispatch: {}   # 可在 Actions 頁面手動執行
 
+permissions:
+  contents: read
+  pages: write      # 發布新聞挑選器網頁
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   digest:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: 抓新聞並寄信
+      - name: 抓新聞、產生挑選器網頁
+        run: python news_digest.py --dry-run
+      - name: 發布新聞挑選器網頁
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - name: 寄信
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           MAIL_FROM: ${{ secrets.MAIL_FROM }}
-        run: python news_digest.py
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: python news_digest.py --send-only
       - uses: actions/upload-artifact@v4
         with:
           name: news-html

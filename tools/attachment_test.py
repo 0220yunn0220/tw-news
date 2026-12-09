@@ -38,6 +38,8 @@ def send(subject, body, filename, data):
     user = os.environ["SMTP_USER"]
     sender = os.environ.get("MAIL_FROM") or user
     to = [a.strip() for a in (os.environ.get("MAIL_TO") or ",".join(config.MAIL_TO)).split(",") if a.strip()]
+    if not to:
+        sys.exit("沒有收件人：請在 GitHub Secrets 設定 MAIL_TO")
     msg = MIMEMultipart()
     msg["Subject"], msg["From"], msg["To"] = subject, formataddr(("金融新聞摘要", sender)), ", ".join(to)
     msg.attach(MIMEText(body, "html", "utf-8"))

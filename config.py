@@ -2,13 +2,13 @@
 """設定檔：新聞來源、分類關鍵字、收件人。要調整篩選規則改這裡就好。"""
 
 # ── 收件人 ─────────────────────────────────────────────
-# 也可用環境變數 MAIL_TO 覆蓋（多人用逗號分隔）
-MAIL_TO = [
-]
+# 收件人放在 GitHub Secrets 的 MAIL_TO（多人用逗號分隔），不寫在程式碼裡，
+# 這樣 repo 公開時別人看不到信箱。
+MAIL_TO = []
 
 # 新聞挑選器網址（GitHub Pages 設定好後填入；空白＝信裡不放按鈕）
 # 也可用環境變數 PICKER_URL 設定
-PICKER_URL = ""
+PICKER_URL = "https://0220yunn0220.github.io/tw-finance-news/"
 
 # 抓取最近幾小時內的新聞（早上寄信時，24 小時可涵蓋前一天到今早）
 HOURS_WINDOW = 24

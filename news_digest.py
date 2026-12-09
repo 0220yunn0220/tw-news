@@ -363,6 +363,8 @@ def send_mail(subject, body_html):
     password = os.environ["SMTP_PASSWORD"]
     sender = os.environ.get("MAIL_FROM") or user
     to = [a.strip() for a in (os.environ.get("MAIL_TO") or ",".join(config.MAIL_TO)).split(",") if a.strip()]
+    if not to:
+        sys.exit("沒有收件人：請在 GitHub Secrets 設定 MAIL_TO（多人用逗號分隔）")
 
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -386,9 +388,20 @@ def send_mail(subject, body_html):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="只產生 HTML 預覽，不寄信")
+    ap.add_argument("--send-only", action="store_true",
+                    help="不重抓新聞，直接寄出上一次 --dry-run 產生的信件")
     ap.add_argument("--out", default="output", help="HTML 存檔資料夾")
     ap.add_argument("--site", default="site", help="新聞挑選器網頁輸出資料夾（放上 GitHub Pages）")
     args = ap.parse_args()
+
+    import json
+    meta_path = os.path.join(args.out, "latest.json")
+    if args.send_only:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+        with open(meta["path"], encoding="utf-8") as f:
+            send_mail(meta["subject"], f.read())
+        return
 
     now = dt.datetime.now(TZ)
     since = now - dt.timedelta(hours=config.HOURS_WINDOW)
@@ -412,8 +425,11 @@ def main():
     if errors:
         print("抓取失敗：", *errors, sep="\n  ", file=sys.stderr)
 
+    subject = f"【金融新聞摘要】{now:%Y/%m/%d} 共 {total} 則"
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump({"subject": subject, "path": path}, f, ensure_ascii=False)
     if not args.dry_run:
-        send_mail(f"【金融新聞摘要】{now:%Y/%m/%d} 共 {total} 則", body)
+        send_mail(subject, body)
 
 
 if __name__ == "__main__":
