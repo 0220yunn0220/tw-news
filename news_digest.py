@@ -16,10 +16,11 @@ import re
 import smtplib
 import ssl
 import sys
+import time
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, parsedate_to_datetime
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlparse
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -86,27 +87,51 @@ def to_traditional(t):
     return _s2tw.convert(t) if _s2tw else t
 
 
-def fetch_feed(url):
-    f = feedparser.parse(url, agent=UA)
-    if f.get("bozo") and not f.entries:
-        raise RuntimeError(f.get("bozo_exception"))
-    return f.entries
+def fetch_feed(url, retries=1):
+    for attempt in range(retries + 1):
+        f = feedparser.parse(url, agent=UA)
+        if f.entries or not f.get("bozo"):
+            return f.entries
+        if attempt < retries:
+            time.sleep(2)
+    raise RuntimeError(f.get("bozo_exception"))
+
+
+def source_filter(title, summary, opts):
+    """依來源選項（require / require_place / exclude）篩選，回傳 None = 不收，否則回傳命中數。"""
+    text = (title + " " + summary).lower()
+    require = [w.lower() for w in opts.get("require", [])]
+    place = [w.lower() for w in opts.get("require_place", [])]
+    if require and not any(w in text for w in require):
+        return None
+    if place and not any(w in text for w in place):
+        return None
+    if any(w.lower() in title.lower() for w in opts.get("exclude", [])):
+        return None
+    return sum(1 for w in require if w in title.lower())
 
 
 def collect(since):
-    items, errors = [], []
+    """回傳 (新聞清單, 錯誤訊息, 摘要補充池)。摘要補充池＝Bing 結果，不限時間，只拿來補摘要。"""
+    items, errors, donors = [], [], []
 
-    for source, section, url in config.FEEDS:
+    for source, section, url, *rest in config.FEEDS:
+        opts = rest[0] if rest else {}
         try:
             for e in fetch_feed(url):
                 t = parse_time(e)
                 if t is None or t < since:
                     continue
+                title = clean_text(e.get("title"))
+                summary = clean_text(e.get("summary"), 160)
+                score = source_filter(title, summary, opts) if opts else 0
+                if score is None:
+                    continue
                 items.append({
                     "source": source, "section": section, "time": t,
-                    "title": clean_text(e.get("title")),
-                    "link": e.get("link", ""),
-                    "summary": clean_text(e.get("summary"), 120),
+                    "title": title, "link": e.get("link", ""),
+                    "summary": summary if opts else clean_text(e.get("summary"), 120),
+                    "force_category": opts.get("category"), "score": score,
                 })
         except Exception as ex:  # 單一來源失敗不影響其他來源
             errors.append(f"{source}/{section}: {ex}")
@@ -118,9 +143,6 @@ def collect(since):
         url = ("https://news.google.com/rss/search?q="
                + quote(f"({srch['query']}) ({site_q}) when:1d")
                + "&" + srch.get("edition", config.ZH_TW))
-        require = [w.lower() for w in srch.get("require", [])]
-        place = [w.lower() for w in srch.get("require_place", [])]
-        exclude = [w.lower() for w in srch.get("exclude", [])]
         try:
             for e in fetch_feed(url):
                 t = parse_time(e)
@@ -131,23 +153,58 @@ def collect(since):
                 if not source:
                     continue
                 title = clean_title(clean_text(e.get("title")))
-                low = title.lower()
-                if require and not any(w in low for w in require):
-                    continue
-                if place and not any(w in low for w in place):
-                    continue
-                if any(w in low for w in exclude):
+                score = source_filter(title, "", srch)
+                if score is None:
                     continue
                 items.append({
                     "source": source, "section": "Google新聞", "time": t,
                     "title": to_traditional(title) if srch.get("simplified") else title, "link": e.get("link", ""), "summary": "",
                     "force_category": srch.get("category"),
-                    "score": sum(1 for w in require if w in low),
+                    "score": score,
                 })
         except Exception as ex:
             errors.append(f"Google新聞（{'、'.join(sites.values())}）: {ex}")
 
-    return items, errors
+    # Bing 新聞補抓（Google 新聞沒有摘要，Bing 有）
+    for srch in config.BING_NEWS_SEARCHES:
+        for kw in srch["keywords"]:
+            for dom, source in srch["sites"].items():
+                url = ("https://www.bing.com/news/search?q=" + quote(f"{kw} site:{dom}")
+                       + "&format=rss&setlang=zh-TW&cc=TW")
+                try:
+                    for e in fetch_feed(url):
+                        t = parse_time(e)
+                        link = e.get("link", "")
+                        real = parse_qs(urlparse(link).query).get("url")
+                        link = real[0] if real else link
+                        if dom not in link or t is None:
+                            continue
+                        it = {
+                            "source": source, "section": "Bing新聞", "time": t,
+                            "title": clean_text(e.get("title")), "link": link,
+                            "summary": clean_text(e.get("summary"), 120),
+                            "force_category": srch.get("category"), "score": 0,
+                        }
+                        donors.append(it)
+                        if t >= since:
+                            items.append(it)
+                except Exception as ex:  # Bing 偶爾回傳錯誤，只記在執行紀錄，不放進信裡
+                    print(f"Bing新聞（{kw} {source}）抓取失敗: {ex}", file=sys.stderr)
+
+    return items, errors, donors
+
+
+def fill_summaries(items, donors):
+    """沒有摘要的新聞（多半來自 Google 新聞），用標題相同的 Bing 結果補上摘要與原文連結。"""
+    pool = {norm_title(d["title"]): d for d in donors if d["summary"]}
+    for it in items:
+        if it["summary"]:
+            continue
+        n = norm_title(it["title"])
+        d = pool.get(n) or next((v for k, v in pool.items()
+                                 if difflib.SequenceMatcher(None, n, k).ratio() > 0.85), None)
+        if d:
+            it["summary"], it["link"] = d["summary"], d["link"]
 
 
 # ── 去重 ───────────────────────────────────────────────
@@ -156,8 +213,9 @@ def norm_title(t):
 
 
 def dedupe(items):
-    """同連結或標題高度相似視為同一則；保留有摘要、較早來源的那則。"""
-    items = sorted(items, key=lambda x: (x["section"] == "Google新聞", -x["time"].timestamp()))
+    """同連結或標題高度相似視為同一則；優先保留有摘要、非 Google 新聞、較新的那則。"""
+    items = sorted(items, key=lambda x: (not x["summary"], x["section"] == "Google新聞",
+                                         -x["time"].timestamp()))
     kept, seen_links = [], set()
     for it in items:
         if it["link"] in seen_links:
@@ -220,7 +278,7 @@ def render_html(buckets, now, errors):
     parts = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:'Microsoft JhengHei',Arial,sans-serif;color:#222;max-width:760px;margin:auto">
 <h2 style="border-bottom:3px solid #1a5490;padding-bottom:6px">台灣金融經濟新聞摘要｜{now:%Y/%m/%d (%a) %H:%M}</h2>
-<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社、星洲日報、Bangkok Post、Nation Thailand｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
+<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社、Bangkok Post、Malay Mail｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
     for name, lst in buckets.items():
         parts.append(f'<h3 style="background:#eef3f9;padding:6px 10px;margin-top:24px">{html.escape(name)}（{len(lst)}）</h3>')
         if not lst:
@@ -281,8 +339,9 @@ def main():
 
     now = dt.datetime.now(TZ)
     since = now - dt.timedelta(hours=config.HOURS_WINDOW)
-    raw, errors = collect(since)
+    raw, errors, donors = collect(since)
     items = dedupe(raw)
+    fill_summaries(items, donors)
     buckets = classify(items)
     body, total = render_html(buckets, now, errors)
 

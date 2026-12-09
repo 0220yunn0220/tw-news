@@ -15,8 +15,29 @@ MAX_PER_CATEGORY = 15
 # 個別分類上限（沒列的用 MAX_PER_CATEGORY）
 MAX_BY_CATEGORY = {"🌏 馬來西亞・泰國": 12}
 
+SEA = "🌏 馬來西亞・泰國"
+
+# 東南亞英文來源的共用篩選字（標題或摘要須含一個，不分大小寫）
+SEA_ECON_WORDS = [
+    "central bank", "Bank Negara", "Bank of Thailand", "econom", "GDP", "inflation",
+    "interest rate", "policy rate", "budget", "export", "import", "tariff",
+    "trade", "fiscal", "stock market", "Bursa", "SET index", "ringgit", "baht",
+    "investment", "investor", "FDI", "World Bank", "IMF", "debt", "bond",
+    "Finance Ministry", "finance minister", "stimulus", "growth", "subsid", "tax",
+    "bank", "loan", "credit", "leasing", "property market", "data centre", "semiconductor",
+]
+SEA_EXCLUDE = [
+    "murder", "police", "jailed", "court", "football", "festival", "concert", "storm",
+    "flood", "weather", "crash", " died", "dead", "killed", "scam victim", "drug",
+]
+
 # ── 新聞來源（RSS）────────────────────────────────────────
-# (來源名稱, 版面, RSS 網址)
+# (來源名稱, 版面, RSS 網址[, 選項])
+# 選項（選填）：
+#   category：指定歸入的分類（不填 = 用關鍵字自動分類）
+#   require：標題或摘要至少要含一個這些字（不分大小寫）
+#   require_place：標題或摘要另外還要含一個地名字，確保是該國新聞
+#   exclude：標題含這些字就不收
 FEEDS = [
     # 工商時報
     ("工商時報", "要聞", "https://www.ctee.com.tw/rss_web/livenews/policy"),
@@ -24,16 +45,30 @@ FEEDS = [
     ("工商時報", "兩岸", "https://www.ctee.com.tw/rss_web/livenews/china"),
     ("工商時報", "產業", "https://www.ctee.com.tw/rss_web/livenews/industry"),
     ("工商時報", "國際", "https://www.ctee.com.tw/rss_web/livenews/world"),
+    ("工商時報", "證券", "https://www.ctee.com.tw/rss_web/livenews/stock"),
     # 經濟日報
     ("經濟日報", "要聞", "https://money.udn.com/rssfeed/news/1001/10846?ch=money"),
     ("經濟日報", "產業", "https://money.udn.com/rssfeed/news/1001/5591?ch=money"),
     ("經濟日報", "金融", "https://money.udn.com/rssfeed/news/1001/5592?ch=money"),
     ("經濟日報", "兩岸", "https://money.udn.com/rssfeed/news/1001/5589?ch=money"),
     ("經濟日報", "國際", "https://money.udn.com/rssfeed/news/1001/5588?ch=money"),
+    ("經濟日報", "證券", "https://money.udn.com/rssfeed/news/1001/5590?ch=money"),
     # 中央社
     ("中央社", "財經", "https://feeds.feedburner.com/rsscna/finance"),
     ("中央社", "兩岸", "https://feeds.feedburner.com/rsscna/mainland"),
     ("中央社", "國際", "https://feeds.feedburner.com/rsscna/intworld"),
+    # 泰國：Bangkok Post（英文）
+    ("Bangkok Post", "Business", "https://www.bangkokpost.com/rss/data/business.xml",
+     {"category": SEA, "require": SEA_ECON_WORDS, "exclude": SEA_EXCLUDE}),
+    # 馬來西亞：Malay Mail（英文）。Money 版含國際新聞，須提到馬來西亞
+    ("Malay Mail", "Money", "https://www.malaymail.com/feed/rss/money",
+     {"category": SEA, "require": SEA_ECON_WORDS, "exclude": SEA_EXCLUDE,
+      "require_place": ["Malaysia", "Bank Negara", "ringgit", "Bursa", "KLCI", "Anwar",
+                        "Putrajaya", "Kuala Lumpur", "Sabah", "Sarawak", "Penang",
+                        "Johor", "Selangor", "Petronas", "Khazanah", "EPF", "MoF"]}),
+    ("Malay Mail", "Malaysia", "https://www.malaymail.com/feed/rss/malaysia",
+     {"category": SEA, "require": SEA_ECON_WORDS, "exclude": SEA_EXCLUDE + [
+         "politic", "election", "Umno"]}),
 ]
 
 # ── Google 新聞補抓 ──────────────────────────────────────
@@ -48,44 +83,19 @@ TW_SITES = {
     "money.udn.com": "經濟日報",
     "cna.com.tw": "中央社",
 }
-SEA = "🌏 馬來西亞・泰國"
 ZH_TW = "hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
 
 GOOGLE_NEWS_SEARCHES = [
     {"query": "租賃 OR 中租 OR 裕融 OR 和潤 OR 租賃公會", "sites": TW_SITES, "edition": ZH_TW},
     {"query": "馬來西亞 OR 大馬 OR 令吉 OR 吉隆坡", "sites": TW_SITES, "edition": ZH_TW},
     {"query": "泰國 OR 泰銖 OR 曼谷", "sites": TW_SITES, "edition": ZH_TW},
-    # 馬來西亞：星洲日報（簡體，程式會轉成繁體）
-    {
-        "query": "国家银行 OR 令吉 OR 马股 OR 财政部 OR 财案 OR 大马 OR 马来西亚",
-        "sites": {"sinchew.com.my": "星洲日報"},
-        "edition": ZH_TW,
-        "simplified": True,  # 簡體標題轉繁體
-        "category": SEA,
-        "require_place": ["大马", "马来西亚", "马股", "令吉", "国家银行", "安华", "首相",
-                          "财政部", "财案", "吉隆坡", "拓马", "马国"],
-        "require": ["经济", "利率", "国家银行", "令吉", "马股", "财政", "财案", "预算",
-                    "通胀", "GDP", "出口", "进口", "投资", "关税", "汇率", "成长", "贸易",
-                    "税", "债", "银行", "油价", "电费", "补贴", "外资"],
-        # 排除他國新聞與個別公司財報
-        "exclude": ["中国", "印尼", "澳洲", "欧元", "美股", "日本", "韩国", "新加坡",
-                    "净利", "派息", "配股", "季报", "营收"],
-    },
-    # 泰國：Bangkok Post、Nation Thailand（英文）
-    {
-        "query": '"Bank of Thailand" OR baht OR economy OR GDP OR inflation OR '
-                 '"interest rate" OR budget OR exports OR tariff OR "SET index"',
-        "sites": {"bangkokpost.com": "Bangkok Post", "nationthailand.com": "Nation Thailand"},
-        "edition": "hl=en-TH&gl=TH&ceid=TH:en",
-        "category": SEA,
-        "require": ["Bank of Thailand", "econom", "GDP", "inflation",
-                    "interest rate", "policy rate", "budget", "export", "tariff",
-                    "trade deal", "fiscal", "SET index", "stock", "investment",
-                    "World Bank", "IMF", "debt", "Finance Ministry", "finance minister",
-                    "stimulus", "growth", "power tariff", "electricity", "FDI"],
-        "exclude": ["murder", "police", "football", "festival", "concert", "gold slips",
-                    "Brent", "Korea", "Myanmar", "Airline", "airport"],
-    },
+]
+
+# ── Bing 新聞補抓（含摘要、原文連結）──────────────────────────
+# 每個關鍵字 × 每個網站各搜尋一次（Bing 不支援 OR）
+BING_NEWS_SEARCHES = [
+    {"keywords": ["租賃", "中租", "裕融", "和潤", "租賃公會"], "sites": TW_SITES},
+    {"keywords": ["馬來西亞", "泰國"], "sites": TW_SITES},
 ]
 
 # ── 分類與關鍵字 ─────────────────────────────────────────
@@ -101,7 +111,7 @@ CATEGORIES = [
             "設備融資", "動產擔保",
         ],
         # 「租賃住宅」「包租代管」等房屋租賃不算租賃業
-        "exclude": ["租屋", "包租代管", "社會住宅", "租金補貼", "房東", "房客", "租賃住宅"],
+        "exclude": ["租屋", "包租代管", "社會住宅", "租金補貼", "租賃住宅"],
         # 標題含這些字＝贊助、公益、活動等非商業新聞，不收
         "exclude_title": [
             "贊助", "冠名", "基金會", "公益", "論壇", "捐贈", "捐款", "志工", "獎學金",
