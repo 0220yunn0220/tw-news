@@ -12,6 +12,9 @@ HOURS_WINDOW = 24
 # 每個分類最多列幾則
 MAX_PER_CATEGORY = 15
 
+# 個別分類上限（沒列的用 MAX_PER_CATEGORY）
+MAX_BY_CATEGORY = {"🌏 馬來西亞・泰國": 12}
+
 # ── 新聞來源（RSS）────────────────────────────────────────
 # (來源名稱, 版面, RSS 網址)
 FEEDS = [
@@ -33,15 +36,55 @@ FEEDS = [
     ("中央社", "國際", "https://feeds.feedburner.com/rsscna/intworld"),
 ]
 
-# 用 Google 新聞補抓「租賃業」新聞（RSS 版面不一定收錄，避免漏掉）
-# 只限下列網站，key = 網域，value = 顯示名稱
-GOOGLE_NEWS_SITES = {
+# ── Google 新聞補抓 ──────────────────────────────────────
+# RSS 版面不一定收錄的主題，用 Google 新聞搜尋補抓。
+#   sites：只收這些網站（網域 → 顯示名稱）
+#   edition：Google 新聞版本（語言／地區）
+#   category：指定歸入的分類（不填 = 跟一般新聞一樣用關鍵字分類）
+#   require / exclude：標題至少要含一個 require 字、不能含 exclude 字（不分大小寫）
+#   require_place：（選填）標題另外還要含一個地名字，確保是該國新聞
+TW_SITES = {
     "ctee.com.tw": "工商時報",
     "money.udn.com": "經濟日報",
     "cna.com.tw": "中央社",
 }
-GOOGLE_NEWS_QUERIES = [
-    "租賃 OR 中租 OR 裕融 OR 和潤 OR 租賃公會",
+SEA = "🌏 馬來西亞・泰國"
+ZH_TW = "hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
+
+GOOGLE_NEWS_SEARCHES = [
+    {"query": "租賃 OR 中租 OR 裕融 OR 和潤 OR 租賃公會", "sites": TW_SITES, "edition": ZH_TW},
+    {"query": "馬來西亞 OR 大馬 OR 令吉 OR 吉隆坡", "sites": TW_SITES, "edition": ZH_TW},
+    {"query": "泰國 OR 泰銖 OR 曼谷", "sites": TW_SITES, "edition": ZH_TW},
+    # 馬來西亞：星洲日報（簡體，程式會轉成繁體）
+    {
+        "query": "国家银行 OR 令吉 OR 马股 OR 财政部 OR 财案 OR 大马 OR 马来西亚",
+        "sites": {"sinchew.com.my": "星洲日報"},
+        "edition": ZH_TW,
+        "category": SEA,
+        "require_place": ["大马", "马来西亚", "马股", "令吉", "国家银行", "安华", "首相",
+                          "财政部", "财案", "吉隆坡", "拓马", "马国"],
+        "require": ["经济", "利率", "国家银行", "令吉", "马股", "财政", "财案", "预算",
+                    "通胀", "GDP", "出口", "进口", "投资", "关税", "汇率", "成长", "贸易",
+                    "税", "债", "银行", "油价", "电费", "补贴", "外资"],
+        # 排除他國新聞與個別公司財報
+        "exclude": ["中国", "印尼", "澳洲", "欧元", "美股", "日本", "韩国", "新加坡",
+                    "净利", "派息", "配股", "季报", "营收"],
+    },
+    # 泰國：Bangkok Post、Nation Thailand（英文）
+    {
+        "query": '"Bank of Thailand" OR baht OR economy OR GDP OR inflation OR '
+                 '"interest rate" OR budget OR exports OR tariff OR "SET index"',
+        "sites": {"bangkokpost.com": "Bangkok Post", "nationthailand.com": "Nation Thailand"},
+        "edition": "hl=en-TH&gl=TH&ceid=TH:en",
+        "category": SEA,
+        "require": ["Bank of Thailand", "econom", "GDP", "inflation",
+                    "interest rate", "policy rate", "budget", "export", "tariff",
+                    "trade deal", "fiscal", "SET index", "stock", "investment",
+                    "World Bank", "IMF", "debt", "Finance Ministry", "finance minister",
+                    "stimulus", "growth", "power tariff", "electricity", "FDI"],
+        "exclude": ["murder", "police", "football", "festival", "concert", "gold slips",
+                    "Brent", "Korea", "Myanmar", "Airline", "airport"],
+    },
 ]
 
 # ── 分類與關鍵字 ─────────────────────────────────────────
@@ -59,6 +102,21 @@ CATEGORIES = [
         # 「租賃住宅」「包租代管」等房屋租賃不算租賃業
         "exclude": ["租屋", "包租代管", "社會住宅", "租金補貼", "房東", "房客", "租賃住宅"],
         "bonus_sections": [],
+    },
+    {
+        "name": SEA,
+        "keywords": [
+            "馬來西亞", "大馬", "令吉", "吉隆坡", "安華", "國家銀行",
+            "泰國", "泰銖", "曼谷", "泰國央行",
+        ],
+        "require_any": [  # 須同時有金融經濟字眼，排除旅遊、社會新聞
+            "經濟", "GDP", "央行", "利率", "降息", "升息", "匯率", "通膨",
+            "CPI", "出口", "進口", "投資", "貿易", "關稅", "財政", "預算",
+            "股", "債", "銀行", "金融", "產業", "外資", "台商", "設廠",
+            "政策", "稅", "融資", "租賃", "資料中心", "半導體", "製造",
+        ],
+        "exclude": ["旅遊", "觀光客", "景點", "美食", "演唱會"],
+        "bonus_sections": ["國際"],
     },
     {
         "name": "🏦 央行與國家經濟政策",

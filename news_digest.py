@@ -63,11 +63,27 @@ def clean_text(s, limit=None):
 
 
 def clean_title(t):
-    """去掉 Google 新聞標題尾巴的媒體名與版面名，例如「…- 金融 - 工商時報」「…| 產業熱點 | 產業」。"""
+    """去掉 Google 新聞標題尾巴的媒體名與版面名，
+    例如「…- 金融 - 工商時報」「…| 產業熱點 | 產業」「… - 财经 - 即时财经 - Sin Chew Daily」。"""
     t = re.sub(r"\s+-\s+[^-]+$", "", t)                 # 「 - 工商時報」
     t = re.sub(r"(\s*\|\s*[^|]{1,8})+$", "", t)          # 「 | 產業熱點 | 產業」
-    t = re.sub(r"\s*-\s*[^-\s]{1,4}$", "", t)            # 「- 金融」
+    while True:                                         # 「- 金融」「 - 即时财经」可能有好幾段
+        new = re.sub(r"\s*-\s*[^-\s]{1,6}$", "", t)
+        if new == t or len(new) < 8:
+            break
+        t = new
     return t.strip()
+
+
+try:
+    from opencc import OpenCC
+    _s2tw = OpenCC("s2twp")
+except ImportError:  # 沒裝 opencc 就不轉換
+    _s2tw = None
+
+
+def to_traditional(t):
+    return _s2tw.convert(t) if _s2tw else t
 
 
 def fetch_feed(url):
@@ -96,28 +112,40 @@ def collect(since):
             errors.append(f"{source}/{section}: {ex}")
 
     # Google 新聞補抓（只收指定網站）
-    site_q = " OR ".join(f"site:{s}" for s in config.GOOGLE_NEWS_SITES)
-    for q in config.GOOGLE_NEWS_QUERIES:
+    for srch in config.GOOGLE_NEWS_SEARCHES:
+        sites = srch["sites"]
+        site_q = " OR ".join(f"site:{s}" for s in sites)
         url = ("https://news.google.com/rss/search?q="
-               + quote(f"({q}) ({site_q}) when:1d")
-               + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant")
+               + quote(f"({srch['query']}) ({site_q}) when:1d")
+               + "&" + srch.get("edition", config.ZH_TW))
+        require = [w.lower() for w in srch.get("require", [])]
+        place = [w.lower() for w in srch.get("require_place", [])]
+        exclude = [w.lower() for w in srch.get("exclude", [])]
         try:
             for e in fetch_feed(url):
                 t = parse_time(e)
                 if t is None or t < since:
                     continue
                 src_url = (e.get("source") or {}).get("href", "")
-                source = next((name for dom, name in config.GOOGLE_NEWS_SITES.items()
-                               if dom in src_url), None)
+                source = next((name for dom, name in sites.items() if dom in src_url), None)
                 if not source:
                     continue
                 title = clean_title(clean_text(e.get("title")))
+                low = title.lower()
+                if require and not any(w in low for w in require):
+                    continue
+                if place and not any(w in low for w in place):
+                    continue
+                if any(w in low for w in exclude):
+                    continue
                 items.append({
                     "source": source, "section": "Google新聞", "time": t,
-                    "title": title, "link": e.get("link", ""), "summary": "",
+                    "title": to_traditional(title), "link": e.get("link", ""), "summary": "",
+                    "force_category": srch.get("category"),
+                    "score": sum(1 for w in require if w in low),
                 })
         except Exception as ex:
-            errors.append(f"Google新聞: {ex}")
+            errors.append(f"Google新聞（{'、'.join(sites.values())}）: {ex}")
 
     return items, errors
 
@@ -154,6 +182,11 @@ def classify(items):
         title = it["title"]
         if any(w in title for w in config.GLOBAL_EXCLUDE):
             continue
+        forced = it.get("force_category")
+        if forced in buckets:  # 指定分類的來源（如星洲日報、Bangkok Post）直接歸入
+            it["score"] = it.get("score", 0) * 3 + len(it["also"]) * 2
+            buckets[forced].append(it)
+            continue
         text = title + " " + it["summary"]
         for c in config.CATEGORIES:
             if any(w in text for w in c.get("exclude", [])):
@@ -173,7 +206,8 @@ def classify(items):
             break
     for name in buckets:
         buckets[name].sort(key=lambda x: (-x["score"], -x["time"].timestamp()))
-        buckets[name] = buckets[name][:config.MAX_PER_CATEGORY]
+        limit = config.MAX_BY_CATEGORY.get(name, config.MAX_PER_CATEGORY)
+        buckets[name] = buckets[name][:limit]
     return buckets
 
 
@@ -183,7 +217,7 @@ def render_html(buckets, now, errors):
     parts = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:'Microsoft JhengHei',Arial,sans-serif;color:#222;max-width:760px;margin:auto">
 <h2 style="border-bottom:3px solid #1a5490;padding-bottom:6px">台灣金融經濟新聞摘要｜{now:%Y/%m/%d (%a) %H:%M}</h2>
-<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
+<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社、星洲日報、Bangkok Post、Nation Thailand｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
     for name, lst in buckets.items():
         parts.append(f'<h3 style="background:#eef3f9;padding:6px 10px;margin-top:24px">{html.escape(name)}（{len(lst)}）</h3>')
         if not lst:
