@@ -206,7 +206,7 @@
   // 版面：
   //   第 1 頁（首頁）：「YYYY/MM/DD新聞報導摘錄」20pt，下方列出所選新聞標題 16pt（點了跳到該則新聞頁）
   //   之後一則新聞一頁：標題 16pt，內文 12pt
-  //   每頁右下角「回首頁」連結；全文標楷體
+  //   新聞頁右下角「回首頁」連結（首頁不放）；全文標楷體
   var SZ_COVER = 40, SZ_TITLE = 32, SZ_BODY = 24;   // Word 的字級單位是半點：40 = 20pt
 
   function buildDocx(cats) {
@@ -247,6 +247,7 @@
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
         '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
+        '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
         "</Types>",
       "_rels/.rels":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -258,6 +259,7 @@
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
         '<Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+        '<Relationship Id="rIdF1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>' +
         rels.join("") + "</Relationships>",
       "word/styles.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -267,7 +269,11 @@
         '<w:spacing w:after="120" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
         "</w:styles>",
-      // 頁尾：每頁右下角「回首頁」
+      // 首頁的頁尾：空白（首頁不放「回首頁」）
+      "word/footer2.xml":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        "<w:ftr " + NS + "><w:p/></w:ftr>",
+      // 頁尾：新聞頁右下角「回首頁」
       "word/footer1.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         "<w:ftr " + NS + ">" +
@@ -276,9 +282,10 @@
       "word/document.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         "<w:document " + NS + "><w:body>" + body.join("") +
-        '<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/>' +
+        '<w:footerReference w:type="first" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/>' +
         '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
-        "</w:sectPr></w:body></w:document>"
+        "<w:titlePg/></w:sectPr></w:body></w:document>"
     };
     return new Blob([zip(files)],
       { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
