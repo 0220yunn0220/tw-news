@@ -49,7 +49,10 @@ https://0220yunn0220.github.io/tw-news/
 - 勾選要的新聞，可修改摘要、加評論，按「產生 Word 簡報」下載 `.docx`
 - Word 檔在瀏覽器內產生，不經過任何伺服器；勾選狀態存在自己電腦的瀏覽器
 - 網頁每天跟著信件更新（只保留當天）
-- 網頁由 `picker_template.html` 產生，Word 版面也在這個檔案的 `buildDocx` 調整
+- Word 版面（全文標楷體）：首頁「YYYY/MM/DD新聞報導摘錄」20pt＋所選標題清單 16pt（可點，跳到該則）；
+  之後一則一頁：標題 16pt、內文 12pt；每頁右下角「回首頁」連結
+- 網頁由 `picker_template.html` 產生，Word 版面在這個檔案的 `buildDocx` 調整
+- 只想更新網頁不寄信：Actions →「每日金融新聞摘要」→ Run workflow，取消勾選「是否寄信」
 
 首次啟用：repo 的 **Settings → Pages → Build and deployment → Source** 選 **GitHub Actions**。
 

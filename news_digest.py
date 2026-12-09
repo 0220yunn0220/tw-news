@@ -344,6 +344,7 @@ def render_picker(buckets, now):
     data = {
         "date_key": f"{now:%Y%m%d}",
         "date_label": f"{now:%Y/%m/%d}（{WEEKDAYS[now.weekday()]}）",
+        "date_slash": f"{now:%Y/%m/%d}",
         "sources": SOURCES_LABEL,
         "categories": cats,
     }

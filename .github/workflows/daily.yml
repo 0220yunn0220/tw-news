@@ -4,7 +4,12 @@ on:
   schedule:
     # GitHub 用 UTC 時間：23:17 UTC = 台北 07:17（週一到週五）
     - cron: "17 23 * * 0-4"
-  workflow_dispatch: {}   # 可在 Actions 頁面手動執行
+  workflow_dispatch:      # 可在 Actions 頁面手動執行
+    inputs:
+      send_email:
+        description: "是否寄信（取消勾選＝只更新挑選器網頁）"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -37,6 +42,7 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@v4
       - name: 寄信
+        if: github.event_name == 'schedule' || inputs.send_email
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
