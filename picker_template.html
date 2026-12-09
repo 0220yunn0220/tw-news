@@ -216,7 +216,7 @@
     cats.forEach(function (c) { c.items.forEach(function (it) { items.push(it); }); });
 
     // 首頁
-    body.push(para(bookmark(0, "home", run(DATA.date_slash + "新聞報導摘錄", { bold: true, size: SZ_COVER })),
+    body.push(para(bookmark(0, "home", run(DATA.date_slash + "新聞報導摘錄", { bold: true, underline: true, size: SZ_COVER })),
                    { after: 240 }));
     items.forEach(function (it, i) {
       body.push(para(anchorLink("news" + (i + 1), (i + 1) + ". " + it.title, { size: SZ_TITLE }),
@@ -227,7 +227,7 @@
     items.forEach(function (it, i) {
       var n = i + 1, rid = "rIdL" + n;
       rels.push('<Relationship Id="' + rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + esc(it.link) + '" TargetMode="External"/>');
-      body.push(para(bookmark(n, "news" + n, run(n + ". " + it.title, { bold: true, size: SZ_TITLE })),
+      body.push(para(bookmark(n, "news" + n, run(n + ". " + it.title, { bold: true, underline: true, size: SZ_TITLE })),
                      { pageBreak: true, after: 200 }));
       // 「回首頁」放在標題後面（確保跟這則新聞同一頁），用框固定顯示在頁面右下角
       body.push(para(anchorLink("home", "回首頁", { size: SZ_BODY }), { bottomRight: true, align: "right", after: 0 }));
