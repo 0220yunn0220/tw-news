@@ -289,7 +289,13 @@ def render_html(buckets, now, errors):
     parts = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:'Microsoft JhengHei',Arial,sans-serif;color:#222;max-width:760px;margin:auto">
 <h2 style="border-bottom:3px solid #1a5490;padding-bottom:6px">台灣金融經濟新聞摘要｜{now:%Y/%m/%d (%a) %H:%M}</h2>
-<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社、東方日報、星洲日報｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
+<p style="color:#666;font-size:13px">來源：{SOURCES_LABEL}｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
+    picker_url = os.environ.get("PICKER_URL") or config.PICKER_URL
+    if picker_url:
+        parts.append(
+            f'<p><a href="{html.escape(picker_url)}" style="display:inline-block;background:#1a5490;'
+            'color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none;font-weight:bold">'
+            '📝 挑選新聞，產生 Word 簡報</a></p>')
     for name in config.DISPLAY_ORDER:
         lst = buckets.get(name, [])
         parts.append(f'<h3 style="background:#eef3f9;padding:6px 10px;margin-top:24px">{html.escape(name)}（{len(lst)}）</h3>')
@@ -313,6 +319,40 @@ def render_html(buckets, now, errors):
     parts.append('<p style="color:#999;font-size:12px;border-top:1px solid #ddd;padding-top:8px">'
                  '本信件由程式自動產生，新聞版權屬原媒體所有。</p></body></html>')
     return "\n".join(parts), total
+
+
+# ── 新聞挑選器網頁 ─────────────────────────────────────
+SOURCES_LABEL = "工商時報、經濟日報、中央社、東方日報、星洲日報"
+WEEKDAYS = "一二三四五六日"
+
+
+def render_picker(buckets, now):
+    """產生「新聞挑選器」網頁：勾選新聞後在瀏覽器直接產生 Word 簡報。"""
+    import hashlib
+    import json
+    cats = []
+    for name in config.DISPLAY_ORDER:
+        items = []
+        for it in buckets.get(name, []):
+            src = it["source"] + ("、" + "、".join(it["also"]) if it["also"] else "")
+            items.append({
+                "id": hashlib.md5(it["link"].encode("utf-8")).hexdigest()[:10],
+                "title": it["title"], "summary": it["summary"], "link": it["link"],
+                "source": src, "time": f'{it["time"]:%m/%d %H:%M}',
+            })
+        cats.append({"name": name, "items": items})
+    data = {
+        "date_key": f"{now:%Y%m%d}",
+        "date_label": f"{now:%Y/%m/%d}（{WEEKDAYS[now.weekday()]}）",
+        "sources": SOURCES_LABEL,
+        "categories": cats,
+    }
+    # 避免新聞內容提前結束 <script> 區塊
+    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "picker_template.html")
+    with open(tpl_path, encoding="utf-8") as f:
+        tpl = f.read()
+    return tpl.replace("__DATE__", data["date_label"]).replace("__DATA__", payload)
 
 
 # ── 寄信 ───────────────────────────────────────────────
@@ -347,6 +387,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="只產生 HTML 預覽，不寄信")
     ap.add_argument("--out", default="output", help="HTML 存檔資料夾")
+    ap.add_argument("--site", default="site", help="新聞挑選器網頁輸出資料夾（放上 GitHub Pages）")
     args = ap.parse_args()
 
     now = dt.datetime.now(TZ)
@@ -361,7 +402,11 @@ def main():
     path = os.path.join(args.out, f"news_{now:%Y%m%d}.html")
     with open(path, "w", encoding="utf-8") as f:
         f.write(body)
-    print(f"抓到 {len(raw)} 則，去重後 {len(items)} 則，入選 {total} 則 → {path}")
+    os.makedirs(args.site, exist_ok=True)
+    picker = os.path.join(args.site, "index.html")
+    with open(picker, "w", encoding="utf-8") as f:
+        f.write(render_picker(buckets, now))
+    print(f"抓到 {len(raw)} 則，去重後 {len(items)} 則，入選 {total} 則 → {path}；挑選器 → {picker}")
     for name in config.DISPLAY_ORDER:
         print(f"  {name}: {len(buckets.get(name, []))}")
     if errors:

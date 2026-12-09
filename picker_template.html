@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>新聞挑選器｜__DATE__</title>
+<style>
+  :root { --blue:#1a5490; --bg:#f5f7fa; --line:#dde3ea; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC",Arial,sans-serif; color:#222; background:var(--bg); }
+  header { background:var(--blue); color:#fff; padding:16px 20px; }
+  header h1 { margin:0; font-size:20px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.85; }
+  main { max-width:880px; margin:0 auto; padding:16px 16px 120px; }
+  .help { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 14px; font-size:13px; color:#555; }
+  section { margin-top:20px; }
+  .cat { display:flex; align-items:center; justify-content:space-between; background:#e6eef7;
+         padding:8px 12px; border-radius:6px; position:sticky; top:0; z-index:2; }
+  .cat h2 { margin:0; font-size:16px; }
+  .cat button { font-size:12px; }
+  .item { background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-top:8px;
+          display:flex; gap:10px; }
+  .item.on { border-color:var(--blue); box-shadow:0 0 0 2px #1a549033; }
+  .item input[type=checkbox] { width:20px; height:20px; margin-top:2px; flex:none; cursor:pointer; }
+  .body { flex:1; min-width:0; }
+  .title { font-weight:bold; color:var(--blue); text-decoration:none; }
+  .meta { color:#888; font-size:12px; margin:2px 0 4px; }
+  textarea { width:100%; border:1px solid transparent; border-radius:4px; font:inherit; font-size:13px; color:#444;
+             resize:vertical; padding:4px; background:transparent; }
+  .item.on textarea { border-color:var(--line); background:#fafcff; }
+  .note { display:none; margin-top:4px; }
+  .item.on .note { display:block; }
+  .note input { width:100%; font:inherit; font-size:13px; padding:4px 6px; border:1px dashed #b9c6d6; border-radius:4px; }
+  .empty { color:#999; font-size:13px; padding:8px 12px; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line);
+         box-shadow:0 -2px 8px #0001; padding:10px 16px; display:flex; gap:10px; align-items:center;
+         justify-content:center; flex-wrap:wrap; z-index:5; }
+  .bar input { font:inherit; padding:6px 8px; width:240px; border:1px solid var(--line); border-radius:4px; }
+  .bar .count { font-weight:bold; color:var(--blue); }
+  .primary { background:var(--blue); color:#fff; border:0; border-radius:6px; padding:9px 18px; font-size:15px; cursor:pointer; }
+  .primary:disabled { background:#9fb3c8; cursor:not-allowed; }
+  button.link { background:none; border:0; color:var(--blue); cursor:pointer; text-decoration:underline; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📝 新聞挑選器｜__DATE__</h1>
+  <p>勾選要放進簡報的新聞 → 可修改摘要、加註評論 → 按下方「產生 Word 簡報」</p>
+</header>
+<main>
+  <div class="help">💡 勾選後摘要可直接修改，也可在「評論」欄加上自己的看法。勾選狀態會自動記在這台電腦的瀏覽器，關掉重開不會消失。</div>
+  <div id="list"></div>
+</main>
+<div class="bar">
+  <span>已選 <span class="count" id="count">0</span> 則</span>
+  <input id="rtitle" value="金融經濟新聞簡報" aria-label="簡報標題">
+  <button class="primary" id="gen" disabled>📄 產生 Word 簡報</button>
+  <button class="link" id="clear">全部取消</button>
+</div>
+
+<script id="news-data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  "use strict";
+  var DATA = JSON.parse(document.getElementById("news-data").textContent);
+  var KEY = "news-picker-" + DATA.date_key;
+  var state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { state = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+
+  // ── 畫面 ──────────────────────────────────────────────
+  var list = document.getElementById("list");
+  DATA.categories.forEach(function (cat, ci) {
+    var sec = document.createElement("section");
+    var head = document.createElement("div");
+    head.className = "cat";
+    head.innerHTML = "<h2></h2>";
+    head.querySelector("h2").textContent = cat.name + "（" + cat.items.length + "）";
+    if (cat.items.length) {
+      var all = document.createElement("button");
+      all.textContent = "全選／全不選";
+      all.onclick = function () {
+        var anyOff = cat.items.some(function (it) { return !(state[it.id] && state[it.id].on); });
+        cat.items.forEach(function (it) { setOn(it.id, anyOff); });
+        save(); refresh();
+      };
+      head.appendChild(all);
+    }
+    sec.appendChild(head);
+    if (!cat.items.length) {
+      var em = document.createElement("div");
+      em.className = "empty"; em.textContent = "今日無相關新聞";
+      sec.appendChild(em);
+    }
+    cat.items.forEach(function (it) {
+      var s = state[it.id] || {};
+      var box = document.createElement("div");
+      box.className = "item"; box.id = "it-" + it.id;
+      box.innerHTML =
+        '<input type="checkbox">' +
+        '<div class="body">' +
+        '  <a class="title" target="_blank" rel="noopener"></a>' +
+        '  <div class="meta"></div>' +
+        '  <textarea rows="2" placeholder="（無摘要，可自行輸入）"></textarea>' +
+        '  <div class="note"><input placeholder="📝 評論（選填，會放進簡報）"></div>' +
+        '</div>';
+      var cb = box.querySelector("input[type=checkbox]");
+      var a = box.querySelector("a");
+      a.textContent = it.title; a.href = it.link;
+      box.querySelector(".meta").textContent = it.source + "｜" + it.time;
+      var ta = box.querySelector("textarea");
+      ta.value = s.summary != null ? s.summary : it.summary;
+      var note = box.querySelector(".note input");
+      note.value = s.note || "";
+      cb.checked = !!s.on;
+      cb.onchange = function () { setOn(it.id, cb.checked); save(); refresh(); };
+      ta.oninput = function () { (state[it.id] = state[it.id] || {}).summary = ta.value; save(); };
+      note.oninput = function () { (state[it.id] = state[it.id] || {}).note = note.value; save(); };
+      sec.appendChild(box);
+    });
+    list.appendChild(sec);
+  });
+
+  function setOn(id, on) { (state[id] = state[id] || {}).on = on; }
+  function selected() {
+    var out = [];
+    DATA.categories.forEach(function (cat) {
+      var items = cat.items.filter(function (it) { return state[it.id] && state[it.id].on; })
+        .map(function (it) {
+          var s = state[it.id];
+          return { title: it.title, link: it.link, source: it.source, time: it.time,
+                   summary: s.summary != null ? s.summary : it.summary, note: s.note || "" };
+        });
+      if (items.length) out.push({ name: cat.name, items: items });
+    });
+    return out;
+  }
+  function refresh() {
+    var n = 0;
+    DATA.categories.forEach(function (cat) {
+      cat.items.forEach(function (it) {
+        var on = !!(state[it.id] && state[it.id].on);
+        var box = document.getElementById("it-" + it.id);
+        box.classList.toggle("on", on);
+        box.querySelector("input[type=checkbox]").checked = on;
+        if (on) n++;
+      });
+    });
+    document.getElementById("count").textContent = n;
+    document.getElementById("gen").disabled = n === 0;
+  }
+  document.getElementById("clear").onclick = function () {
+    if (!confirm("確定要取消全部勾選？（修改過的摘要會保留）")) return;
+    Object.keys(state).forEach(function (k) { state[k].on = false; });
+    save(); refresh();
+  };
+  document.getElementById("gen").onclick = function () {
+    var blob = buildDocx(document.getElementById("rtitle").value || "金融經濟新聞簡報", selected());
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "NewsBrief_" + DATA.date_key + ".docx";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  };
+  refresh();
+
+  // ── Word（.docx）產生 ─────────────────────────────────
+  function esc(s) {
+    return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function run(text, o) {
+    o = o || {};
+    var pr = "";
+    if (o.bold) pr += "<w:b/>";
+    if (o.italic) pr += "<w:i/>";
+    if (o.color) pr += '<w:color w:val="' + o.color + '"/>';
+    if (o.size) pr += '<w:sz w:val="' + o.size + '"/><w:szCs w:val="' + o.size + '"/>';
+    if (o.underline) pr += '<w:u w:val="single"/>';
+    return "<w:r>" + (pr ? "<w:rPr>" + pr + "</w:rPr>" : "") +
+           '<w:t xml:space="preserve">' + esc(text) + "</w:t></w:r>";
+  }
+  function para(inner, o) {
+    o = o || {};
+    var pr = "";
+    if (o.keepNext) pr += "<w:keepNext/>";
+    if (o.border) pr += '<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="2" w:color="1A5490"/></w:pBdr>';
+    if (o.shade) pr += '<w:shd w:val="clear" w:color="auto" w:fill="' + o.shade + '"/>';
+    pr += '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 60 : o.after) + '"/>';
+    if (o.indent) pr += '<w:ind w:left="' + o.indent + '"/>';
+    if (o.center) pr += '<w:jc w:val="center"/>';
+    return "<w:p><w:pPr>" + pr + "</w:pPr>" + inner + "</w:p>";
+  }
+
+  function buildDocx(title, cats) {
+    var rels = [], body = [], total = 0;
+    cats.forEach(function (c) { total += c.items.length; });
+    body.push(para(run(title, { bold: true, size: 36, color: "1A5490" }), { center: true, after: 40 }));
+    body.push(para(run(DATA.date_label + "｜共 " + total + " 則", { color: "666666", size: 20 }),
+                   { center: true, after: 240 }));
+    var no = 0;
+    cats.forEach(function (c) {
+      body.push(para(run(c.name.replace(/^\S+\s/, "") , { bold: true, size: 28, color: "1A5490" }),
+                     { border: true, before: 240, after: 120, keepNext: true }));
+      c.items.forEach(function (it) {
+        no++;
+        var rid = "rIdL" + no;
+        rels.push('<Relationship Id="' + rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + esc(it.link) + '" TargetMode="External"/>');
+        body.push(para(run(no + ". ", { bold: true, size: 24 }) +
+          '<w:hyperlink r:id="' + rid + '" w:history="1">' +
+          run(it.title, { bold: true, size: 24, color: "1A5490" }) + "</w:hyperlink>",
+          { before: 120, after: 20, keepNext: true }));
+        body.push(para(run(it.source + "｜" + it.time, { color: "888888", size: 18 }),
+                       { indent: 360, after: 40, keepNext: !!(it.summary || it.note) }));
+        if (it.summary) body.push(para(run(it.summary, { size: 21 }), { indent: 360, after: 40 }));
+        if (it.note) body.push(para(run("評論：", { bold: true, size: 21, color: "B45309" }) +
+                                    run(it.note, { size: 21, color: "B45309" }),
+                                    { indent: 360, after: 40, shade: "FFF7E6" }));
+      });
+    });
+    body.push(para(run("資料來源：" + DATA.sources + "。新聞版權屬原媒體所有。",
+                       { color: "999999", size: 16 }), { before: 360 }));
+
+    var NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
+             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    var files = {
+      "[Content_Types].xml":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        "</Types>",
+      "_rels/.rels":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+        "</Relationships>",
+      "word/_rels/document.xml.rels":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        rels.join("") + "</Relationships>",
+      "word/styles.xml":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        "<w:styles " + NS + "><w:docDefaults><w:rPrDefault><w:rPr>" +
+        '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="微軟正黑體" w:cs="Arial"/>' +
+        '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="zh-TW"/>' +
+        "</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>" +
+        '<w:spacing w:after="60" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+        '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+        "</w:styles>",
+      "word/document.xml":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        "<w:document " + NS + "><w:body>" + body.join("") +
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>' +
+        "</w:sectPr></w:body></w:document>"
+    };
+    return new Blob([zip(files)],
+      { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+  }
+
+  // ── 最小 ZIP 封裝（不壓縮）─────────────────────────────
+  var CRC = (function () {
+    var t = new Uint32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(b) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function zip(files) {
+    var enc = new TextEncoder(), parts = [], central = [], offset = 0;
+    function u16(v) { return [v & 255, (v >>> 8) & 255]; }
+    function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
+    Object.keys(files).forEach(function (name) {
+      var nb = enc.encode(name), data = enc.encode(files[name]), crc = crc32(data);
+      var common = [].concat(u16(20), u16(0x0800), u16(0), u16(0), u16(0x21),
+                             u32(crc), u32(data.length), u32(data.length), u16(nb.length), u16(0));
+      var local = new Uint8Array([].concat(u32(0x04034b50), common));
+      parts.push(local, nb, data);
+      central.push(new Uint8Array([].concat(u32(0x02014b50), u16(20), common,
+                   u16(0), u16(0), u16(0), u32(0), u32(offset))), nb);
+      offset += local.length + nb.length + data.length;
+    });
+    var cdSize = central.reduce(function (s, p) { return s + p.length; }, 0);
+    var n = Object.keys(files).length;
+    var end = new Uint8Array([].concat(u32(0x06054b50), u16(0), u16(0), u16(n), u16(n),
+                                       u32(cdSize), u32(offset), u16(0)));
+    return new Blob(parts.concat(central, [end]));
+  }
+  window.__buildDocx = buildDocx;  // 測試用
+})();
+</script>
+</body>
+</html>
