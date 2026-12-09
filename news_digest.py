@@ -190,6 +190,7 @@ def collect(since):
                             "source": source, "section": "Bing新聞", "time": t,
                             "title": title, "link": link, "summary": summary,
                             "force_category": srch.get("category"), "score": score,
+                            "simplified": bool(srch.get("simplified")),
                         }
                         donors.append(it)
                         if t >= since:
@@ -321,6 +322,85 @@ def render_html(buckets, now, errors):
     return "\n".join(parts), total
 
 
+# ── 抓原文重點（給挑選器／Word 用）────────────────────────
+BOILERPLATE = ["隱私", "瀏覽器", "請同意", "立刻加入", "版權所有", "訂閱", "延伸閱讀", "browser",
+               "偏好來源", "相關新聞", "加入 Google", "加入Google", "追蹤我們", "點我", "看更多"]
+FULL_MAX = 350   # 重點內容最長字數（會在句號處截斷）
+
+
+def _paragraphs(page):
+    out = []
+    for p in re.findall(r"<p[^>]*>(.*?)</p>", page, re.S):
+        t = clean_text(p)
+        if len(t) >= 20:
+            out.append(t)
+    return out
+
+
+def _cut_sentence(t, limit=FULL_MAX):
+    """去掉開頭的記者署名，再截到 limit 字內最後一個句號，避免句子斷在一半。"""
+    t = t.strip()
+    # 「【時報記者XXX／台北報導】」「（中央社記者XXX台北9日電）」「經濟日報 記者XXX／台北即時報導」
+    t = re.sub(r"^[【（(][^】）)]{0,40}(記者|報導|電)[^】）)]{0,20}[】）)]\s*", "", t)
+    t = re.sub(r"^\S{0,8}\s*(特派)?記者\S{1,12}／\S{1,10}(\d{1,2}日)?(電|報導|即時報導)\s*", "", t)
+    if len(t) <= limit:
+        return t
+    cut = t[:limit]
+    end = max(cut.rfind("。"), cut.rfind("！"), cut.rfind("？"))
+    return cut[:end + 1] if end > 40 else cut.rstrip() + "…"
+
+
+def fetch_full(it):
+    """到原文網頁抓導言（第一段，太短再加第二段），回傳完整句子；失敗回傳 None。"""
+    link = it["link"]
+    if "news.google.com" in link:
+        return None
+    try:
+        import urllib.request
+        req = urllib.request.Request(link, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/124 Safari/537.36"})
+        page = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "ignore")
+    except Exception:
+        return None
+    og = re.search(r'<meta[^>]+property="og:description"[^>]+content="([^"]*)"', page)
+    og = clean_text(og.group(1)) if og else ""
+    hint = norm_title(og or it["summary"])[:12]
+    paras = _paragraphs(page)
+    for i, p in enumerate(paras):
+        if hint and hint in norm_title(p):
+            # 從導言開頭取（去掉前面混入的網站提示文字）
+            start = p.find(og[:10]) if og[:10] and og[:10] in p else 0
+            text = p[start:]
+            for nxt in paras[i + 1:i + 3]:
+                if len(text) >= 150:
+                    break
+                if not any(b in nxt for b in BOILERPLATE):
+                    text += nxt
+            return _cut_sentence(text)
+    if og and not og.endswith(("…", "...")):
+        return _cut_sentence(og)
+    return None
+
+
+def add_full_text(buckets):
+    """入選的新聞平行抓原文重點，存到 it["full"]；抓不到就用摘要。"""
+    from concurrent.futures import ThreadPoolExecutor
+    items = [it for lst in buckets.values() for it in lst]
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        fulls = list(ex.map(fetch_full, items))
+    ok = 0
+    for it, full in zip(items, fulls):
+        if full and it.get("simplified"):
+            full = to_traditional(full)
+        if full and len(full) >= len(it["summary"].rstrip("….")) * 0.8:
+            it["full"] = full
+            ok += 1
+        else:
+            it["full"] = it["summary"]
+    print(f"原文重點：{ok}/{len(items)} 則抓到完整導言")
+
+
 # ── 新聞挑選器網頁 ─────────────────────────────────────
 SOURCES_LABEL = "工商時報、經濟日報、中央社、東方日報、星洲日報"
 WEEKDAYS = "一二三四五六日"
@@ -337,7 +417,7 @@ def render_picker(buckets, now):
             src = it["source"] + ("、" + "、".join(it["also"]) if it["also"] else "")
             items.append({
                 "id": hashlib.md5(it["link"].encode("utf-8")).hexdigest()[:10],
-                "title": it["title"], "summary": it["summary"], "link": it["link"],
+                "title": it["title"], "summary": it.get("full") or it["summary"], "link": it["link"],
                 "source": src, "time": f'{it["time"]:%m/%d %H:%M}',
             })
         cats.append({"name": name, "items": items})
@@ -410,6 +490,7 @@ def main():
     items = dedupe(raw)
     fill_summaries(items, donors)
     buckets = classify(items)
+    add_full_text(buckets)
     body, total = render_html(buckets, now, errors)
 
     os.makedirs(args.out, exist_ok=True)

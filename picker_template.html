@@ -101,7 +101,7 @@
         '<div class="body">' +
         '  <a class="title" target="_blank" rel="noopener"></a>' +
         '  <div class="meta"></div>' +
-        '  <textarea rows="2" placeholder="（無摘要，可自行輸入）"></textarea>' +
+        '  <textarea rows="4" placeholder="（無摘要，可自行輸入）"></textarea>' +
         '  <div class="note"><input placeholder="📝 評論（選填，會放進簡報）"></div>' +
         '</div>';
       var cb = box.querySelector("input[type=checkbox]");
@@ -184,7 +184,10 @@
     o = o || {};
     var pr = "";
     if (o.pageBreak) pr += "<w:pageBreakBefore/>";
-    pr += '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 120 : o.after) + '"/>';
+    // 固定在頁面右下角的框（用來放「回首頁」，放在內文裡才點得到；頁尾的連結在 Word 裡點不到）
+    if (o.bottomRight) pr += '<w:framePr w:w="1600" w:wrap="around" w:vAnchor="margin" w:hAnchor="margin" w:xAlign="right" w:yAlign="bottom"/>';
+    pr += '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 120 : o.after) + '"' +
+          (o.line ? ' w:line="' + o.line + '" w:lineRule="auto"' : "") + "/>";
     if (o.align) pr += '<w:jc w:val="' + o.align + '"/>';
     return "<w:p><w:pPr>" + pr + "</w:pPr>" + inner + "</w:p>";
   }
@@ -203,10 +206,9 @@
     return '<w:hyperlink w:anchor="' + anchor + '" w:history="1">' + linkRun(text, o) + "</w:hyperlink>";
   }
 
-  // 版面：
-  //   第 1 頁（首頁）：「YYYY/MM/DD新聞報導摘錄」20pt，下方列出所選新聞標題 16pt（點了跳到該則新聞頁）
-  //   之後一則新聞一頁：標題 16pt，內文 12pt
-  //   新聞頁右下角「回首頁」連結（首頁不放）；全文標楷體
+  // 版面（全文標楷體）：
+  //   第 1 頁（首頁）：「YYYY/MM/DD新聞報導摘錄」20pt 靠左，下方列出所選新聞標題 16pt（點了跳到該則新聞頁）
+  //   之後一則新聞一頁：「1. 標題」16pt，接著重點內容 12pt；頁面右下角「回首頁」連結
   var SZ_COVER = 40, SZ_TITLE = 32, SZ_BODY = 24;   // Word 的字級單位是半點：40 = 20pt
 
   function buildDocx(cats) {
@@ -215,24 +217,24 @@
 
     // 首頁
     body.push(para(bookmark(0, "home", run(DATA.date_slash + "新聞報導摘錄", { bold: true, size: SZ_COVER })),
-                   { align: "center", after: 480 }));
+                   { after: 240 }));
     items.forEach(function (it, i) {
       body.push(para(anchorLink("news" + (i + 1), (i + 1) + ". " + it.title, { size: SZ_TITLE }),
-                     { after: 160 }));
+                     { after: 40, line: 276 }));
     });
 
     // 一則新聞一頁
     items.forEach(function (it, i) {
       var n = i + 1, rid = "rIdL" + n;
       rels.push('<Relationship Id="' + rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + esc(it.link) + '" TargetMode="External"/>');
-      body.push(para(bookmark(n, "news" + n, run(it.title, { bold: true, size: SZ_TITLE })),
-                     { pageBreak: true, after: 240 }));
-      body.push(para(run("來源：" + it.source + "　時間：" + it.time, { size: SZ_BODY })));
+      body.push(para(bookmark(n, "news" + n, run(n + ". " + it.title, { bold: true, size: SZ_TITLE })),
+                     { pageBreak: true, after: 200 }));
+      // 「回首頁」放在標題後面（確保跟這則新聞同一頁），用框固定顯示在頁面右下角
+      body.push(para(anchorLink("home", "回首頁", { size: SZ_BODY }), { bottomRight: true, align: "right", after: 0 }));
       if (it.summary) body.push(para(run(it.summary, { size: SZ_BODY })));
       if (it.note) body.push(para(run("評論：", { bold: true, size: SZ_BODY }) + run(it.note, { size: SZ_BODY })));
-      body.push(para(run("原文連結：", { size: SZ_BODY }) +
-        '<w:hyperlink r:id="' + rid + '" w:history="1">' + linkRun("點此閱讀原文", { size: SZ_BODY }) + "</w:hyperlink>",
-        { before: 120 }));
+      body.push(para('<w:hyperlink r:id="' + rid + '" w:history="1">' + linkRun("點此閱讀原文", { size: SZ_BODY }) +
+                     "</w:hyperlink>", { before: 120 }));
     });
 
     var NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
@@ -246,8 +248,6 @@
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
-        '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
-        '<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' +
         "</Types>",
       "_rels/.rels":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -258,8 +258,6 @@
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-        '<Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
-        '<Relationship Id="rIdF1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/>' +
         rels.join("") + "</Relationships>",
       "word/styles.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -269,23 +267,12 @@
         '<w:spacing w:after="120" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
         "</w:styles>",
-      // 首頁的頁尾：空白（首頁不放「回首頁」）
-      "word/footer2.xml":
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        "<w:ftr " + NS + "><w:p/></w:ftr>",
-      // 頁尾：新聞頁右下角「回首頁」
-      "word/footer1.xml":
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        "<w:ftr " + NS + ">" +
-        para(anchorLink("home", "回首頁", { size: SZ_BODY }), { align: "right", after: 0 }) +
-        "</w:ftr>",
       "word/document.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         "<w:document " + NS + "><w:body>" + body.join("") +
-        '<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/>' +
-        '<w:footerReference w:type="first" r:id="rIdF1"/><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
         '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
-        "<w:titlePg/></w:sectPr></w:body></w:document>"
+        "</w:sectPr></w:body></w:document>"
     };
     return new Blob([zip(files)],
       { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
