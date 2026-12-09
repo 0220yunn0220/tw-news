@@ -44,7 +44,7 @@
 ## 📝 新聞挑選器（自選新聞產生 Word 簡報）
 
 每天信件上方有「挑選新聞，產生 Word 簡報」按鈕，連到
-https://0220yunn0220.github.io/tw-finance-news/
+https://0220yunn0220.github.io/tw-news/
 
 - 勾選要的新聞，可修改摘要、加評論，按「產生 Word 簡報」下載 `.docx`
 - Word 檔在瀏覽器內產生，不經過任何伺服器；勾選狀態存在自己電腦的瀏覽器

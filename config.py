@@ -8,7 +8,7 @@ MAIL_TO = []
 
 # 新聞挑選器網址（GitHub Pages 設定好後填入；空白＝信裡不放按鈕）
 # 也可用環境變數 PICKER_URL 設定
-PICKER_URL = "https://0220yunn0220.github.io/tw-finance-news/"
+PICKER_URL = "https://0220yunn0220.github.io/tw-news/"
 
 # 抓取最近幾小時內的新聞（早上寄信時，24 小時可涵蓋前一天到今早）
 HOURS_WINDOW = 24
