@@ -1,0 +1,31 @@
+name: 每日金融新聞摘要
+
+on:
+  schedule:
+    # GitHub 用 UTC 時間：23:17 UTC = 台北 07:17（週一到週五）
+    - cron: "17 23 * * 0-4"
+  workflow_dispatch: {}   # 可在 Actions 頁面手動執行
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: 抓新聞並寄信
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+        run: python news_digest.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: news-html
+          path: output/
+          retention-days: 14

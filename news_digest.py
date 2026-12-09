@@ -1,0 +1,267 @@
+# -*- coding: utf-8 -*-
+"""
+台灣金融經濟新聞每日摘要
+抓取工商時報、經濟日報、中央社的 RSS，依關鍵字分類篩選後寄 Email。
+
+用法：
+  python news_digest.py            # 抓新聞並寄信
+  python news_digest.py --dry-run  # 只產生 HTML 預覽檔，不寄信
+"""
+import argparse
+import datetime as dt
+import difflib
+import html
+import os
+import re
+import smtplib
+import ssl
+import sys
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.utils import formataddr, parsedate_to_datetime
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+import feedparser
+
+import config
+
+TZ = ZoneInfo("Asia/Taipei")
+UA = "Mozilla/5.0 (compatible; TWFinanceNewsDigest/1.0)"
+feedparser.USER_AGENT = UA
+
+
+# ── 抓取 ───────────────────────────────────────────────
+def parse_time(entry):
+    """解析發布時間；沒有時區的視為台北時間（工商時報 RSS 不帶時區）。"""
+    raw = entry.get("published") or entry.get("updated") or ""
+    if raw:
+        try:
+            t = parsedate_to_datetime(raw)  # RFC 822
+        except (TypeError, ValueError):
+            try:
+                t = dt.datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+            except ValueError:
+                t = None
+        if t is not None:
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=TZ)
+            return t.astimezone(TZ)
+    st = entry.get("published_parsed") or entry.get("updated_parsed")
+    if st:
+        return dt.datetime(*st[:6], tzinfo=dt.timezone.utc).astimezone(TZ)
+    return None
+
+
+def clean_text(s, limit=None):
+    s = re.sub(r"<[^>]+>", "", s or "")
+    s = html.unescape(s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if limit and len(s) > limit:
+        s = s[:limit].rstrip() + "…"
+    return s
+
+
+def clean_title(t):
+    """去掉 Google 新聞標題尾巴的媒體名與版面名，例如「…- 金融 - 工商時報」「…| 產業熱點 | 產業」。"""
+    t = re.sub(r"\s+-\s+[^-]+$", "", t)                 # 「 - 工商時報」
+    t = re.sub(r"(\s*\|\s*[^|]{1,8})+$", "", t)          # 「 | 產業熱點 | 產業」
+    t = re.sub(r"\s*-\s*[^-\s]{1,4}$", "", t)            # 「- 金融」
+    return t.strip()
+
+
+def fetch_feed(url):
+    f = feedparser.parse(url, agent=UA)
+    if f.get("bozo") and not f.entries:
+        raise RuntimeError(f.get("bozo_exception"))
+    return f.entries
+
+
+def collect(since):
+    items, errors = [], []
+
+    for source, section, url in config.FEEDS:
+        try:
+            for e in fetch_feed(url):
+                t = parse_time(e)
+                if t is None or t < since:
+                    continue
+                items.append({
+                    "source": source, "section": section, "time": t,
+                    "title": clean_text(e.get("title")),
+                    "link": e.get("link", ""),
+                    "summary": clean_text(e.get("summary"), 120),
+                })
+        except Exception as ex:  # 單一來源失敗不影響其他來源
+            errors.append(f"{source}/{section}: {ex}")
+
+    # Google 新聞補抓（只收指定網站）
+    site_q = " OR ".join(f"site:{s}" for s in config.GOOGLE_NEWS_SITES)
+    for q in config.GOOGLE_NEWS_QUERIES:
+        url = ("https://news.google.com/rss/search?q="
+               + quote(f"({q}) ({site_q}) when:1d")
+               + "&hl=zh-TW&gl=TW&ceid=TW:zh-Hant")
+        try:
+            for e in fetch_feed(url):
+                t = parse_time(e)
+                if t is None or t < since:
+                    continue
+                src_url = (e.get("source") or {}).get("href", "")
+                source = next((name for dom, name in config.GOOGLE_NEWS_SITES.items()
+                               if dom in src_url), None)
+                if not source:
+                    continue
+                title = clean_title(clean_text(e.get("title")))
+                items.append({
+                    "source": source, "section": "Google新聞", "time": t,
+                    "title": title, "link": e.get("link", ""), "summary": "",
+                })
+        except Exception as ex:
+            errors.append(f"Google新聞: {ex}")
+
+    return items, errors
+
+
+# ── 去重 ───────────────────────────────────────────────
+def norm_title(t):
+    return re.sub(r"[\s\W_]+", "", t)
+
+
+def dedupe(items):
+    """同連結或標題高度相似視為同一則；保留有摘要、較早來源的那則。"""
+    items = sorted(items, key=lambda x: (x["section"] == "Google新聞", -x["time"].timestamp()))
+    kept, seen_links = [], set()
+    for it in items:
+        if it["link"] in seen_links:
+            continue
+        n = norm_title(it["title"])
+        dup = next((k for k in kept
+                    if difflib.SequenceMatcher(None, n, k["_n"]).ratio() > 0.8), None)
+        if dup:
+            if it["source"] not in dup["also"] and it["source"] != dup["source"]:
+                dup["also"].append(it["source"])
+            continue
+        seen_links.add(it["link"])
+        it["_n"], it["also"] = n, []
+        kept.append(it)
+    return kept
+
+
+# ── 分類 ───────────────────────────────────────────────
+def classify(items):
+    buckets = {c["name"]: [] for c in config.CATEGORIES}
+    for it in items:
+        title = it["title"]
+        if any(w in title for w in config.GLOBAL_EXCLUDE):
+            continue
+        text = title + " " + it["summary"]
+        for c in config.CATEGORIES:
+            if any(w in text for w in c.get("exclude", [])):
+                continue
+            title_hits = sum(1 for w in c["keywords"] if w in title)
+            body_hits = sum(1 for w in c["keywords"] if w in it["summary"])
+            if title_hits == 0 and body_hits < 2:
+                continue  # 標題沒中，內文至少要中 2 個才算
+            if c.get("require_any") and not any(w in text for w in c["require_any"]):
+                continue
+            score = title_hits * 3 + body_hits
+            if it["section"] in c.get("bonus_sections", []):
+                score += 2
+            score += len(it["also"]) * 2  # 多家媒體報導 = 較重要
+            it["score"] = score
+            buckets[c["name"]].append(it)
+            break
+    for name in buckets:
+        buckets[name].sort(key=lambda x: (-x["score"], -x["time"].timestamp()))
+        buckets[name] = buckets[name][:config.MAX_PER_CATEGORY]
+    return buckets
+
+
+# ── 輸出 HTML ──────────────────────────────────────────
+def render_html(buckets, now, errors):
+    total = sum(len(v) for v in buckets.values())
+    parts = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+<body style="font-family:'Microsoft JhengHei',Arial,sans-serif;color:#222;max-width:760px;margin:auto">
+<h2 style="border-bottom:3px solid #1a5490;padding-bottom:6px">台灣金融經濟新聞摘要｜{now:%Y/%m/%d (%a) %H:%M}</h2>
+<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
+    for name, lst in buckets.items():
+        parts.append(f'<h3 style="background:#eef3f9;padding:6px 10px;margin-top:24px">{html.escape(name)}（{len(lst)}）</h3>')
+        if not lst:
+            parts.append('<p style="color:#999;font-size:13px;margin-left:10px">今日無相關新聞</p>')
+            continue
+        parts.append('<ul style="padding-left:20px">')
+        for it in lst:
+            src = it["source"] + ("、" + "、".join(it["also"]) if it["also"] else "")
+            summ = (f'<br><span style="color:#555;font-size:13px">{html.escape(it["summary"])}</span>'
+                    if it["summary"] else "")
+            parts.append(
+                f'<li style="margin-bottom:10px"><a href="{html.escape(it["link"])}" '
+                f'style="color:#1a5490;font-weight:bold;text-decoration:none">{html.escape(it["title"])}</a>'
+                f' <span style="color:#888;font-size:12px">［{html.escape(src)}｜{it["time"]:%m/%d %H:%M}］</span>'
+                f'{summ}</li>')
+        parts.append("</ul>")
+    if errors:
+        parts.append('<p style="color:#b00;font-size:12px">⚠ 部分來源抓取失敗：'
+                     + html.escape("；".join(errors)) + "</p>")
+    parts.append('<p style="color:#999;font-size:12px;border-top:1px solid #ddd;padding-top:8px">'
+                 '本信件由程式自動產生，新聞版權屬原媒體所有。</p></body></html>')
+    return "\n".join(parts), total
+
+
+# ── 寄信 ───────────────────────────────────────────────
+def send_mail(subject, body_html):
+    host = os.environ["SMTP_HOST"]
+    port = int(os.environ.get("SMTP_PORT") or "587")
+    user = os.environ["SMTP_USER"]
+    password = os.environ["SMTP_PASSWORD"]
+    sender = os.environ.get("MAIL_FROM") or user
+    to = [a.strip() for a in (os.environ.get("MAIL_TO") or ",".join(config.MAIL_TO)).split(",") if a.strip()]
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = formataddr(("金融新聞摘要", sender))
+    msg["To"] = ", ".join(to)
+    msg.attach(MIMEText(body_html, "html", "utf-8"))
+
+    ctx = ssl.create_default_context()
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, context=ctx, timeout=60) as s:
+            s.login(user, password)
+            s.sendmail(sender, to, msg.as_string())
+    else:
+        with smtplib.SMTP(host, port, timeout=60) as s:
+            s.starttls(context=ctx)
+            s.login(user, password)
+            s.sendmail(sender, to, msg.as_string())
+    print(f"已寄出給：{', '.join(to)}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="只產生 HTML 預覽，不寄信")
+    ap.add_argument("--out", default="output", help="HTML 存檔資料夾")
+    args = ap.parse_args()
+
+    now = dt.datetime.now(TZ)
+    since = now - dt.timedelta(hours=config.HOURS_WINDOW)
+    raw, errors = collect(since)
+    items = dedupe(raw)
+    buckets = classify(items)
+    body, total = render_html(buckets, now, errors)
+
+    os.makedirs(args.out, exist_ok=True)
+    path = os.path.join(args.out, f"news_{now:%Y%m%d}.html")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(body)
+    print(f"抓到 {len(raw)} 則，去重後 {len(items)} 則，入選 {total} 則 → {path}")
+    for name, lst in buckets.items():
+        print(f"  {name}: {len(lst)}")
+    if errors:
+        print("抓取失敗：", *errors, sep="\n  ", file=sys.stderr)
+
+    if not args.dry_run:
+        send_mail(f"【金融新聞摘要】{now:%Y/%m/%d} 共 {total} 則", body)
+
+
+if __name__ == "__main__":
+    main()
