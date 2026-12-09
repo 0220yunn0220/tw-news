@@ -17,19 +17,26 @@ MAX_BY_CATEGORY = {"🌏 馬來西亞・泰國": 12}
 
 SEA = "🌏 馬來西亞・泰國"
 
-# 東南亞英文來源的共用篩選字（標題或摘要須含一個，不分大小寫）
-SEA_ECON_WORDS = [
-    "central bank", "Bank Negara", "Bank of Thailand", "econom", "GDP", "inflation",
-    "interest rate", "policy rate", "budget", "export", "import", "tariff",
-    "trade", "fiscal", "stock market", "Bursa", "SET index", "ringgit", "baht",
-    "investment", "investor", "FDI", "World Bank", "IMF", "debt", "bond",
-    "Finance Ministry", "finance minister", "stimulus", "growth", "subsid", "tax",
-    "bank", "loan", "credit", "leasing", "property market", "data centre", "semiconductor",
+# 馬來西亞・泰國中文媒體（簡體）的篩選字：標題或摘要須「有地名」且「有經濟字眼」
+SEA_PLACE_SC = [
+    "大马", "马来西亚", "马国", "马股", "令吉", "国家银行", "安华", "首相署", "财政部",
+    "财案", "吉隆坡", "布城", "柔佛", "槟城", "雪州", "沙巴", "砂拉越",
+    "泰国", "泰铢", "曼谷", "泰国央行",
 ]
-SEA_EXCLUDE = [
-    "murder", "police", "jailed", "court", "football", "festival", "concert", "storm",
-    "flood", "weather", "crash", " died", "dead", "killed", "scam victim", "drug",
+SEA_ECON_SC = [
+    "经济", "利率", "国家银行", "马股", "财政", "财案", "预算", "通胀",
+    "GDP", "出口", "进口", "投资", "关税", "汇率", "成长", "增长", "贸易", "税", "债",
+    "银行", "油价", "电费", "补贴", "外资", "股市", "特区", "央行", "融资", "租赁",
 ]
+SEA_EXCLUDE_SC = [
+    "诈骗", "阿窿", "车祸", "命案", "警方", "被捕", "判刑", "火灾", "水灾", "天气",
+    "演唱会", "美食", "旅游", "足球", "羽球", "印尼", "新加坡", "充公", "执法",
+]
+SEA_SC_OPTS = {
+    "category": SEA, "simplified": True,
+    "title_only": True,  # 經濟字眼要出現在標題（摘要容易誤中，例如「國內貿易部」）
+    "require_place": SEA_PLACE_SC, "require": SEA_ECON_SC, "exclude": SEA_EXCLUDE_SC,
+}
 
 # ── 新聞來源（RSS）────────────────────────────────────────
 # (來源名稱, 版面, RSS 網址[, 選項])
@@ -57,18 +64,6 @@ FEEDS = [
     ("中央社", "財經", "https://feeds.feedburner.com/rsscna/finance"),
     ("中央社", "兩岸", "https://feeds.feedburner.com/rsscna/mainland"),
     ("中央社", "國際", "https://feeds.feedburner.com/rsscna/intworld"),
-    # 泰國：Bangkok Post（英文）
-    ("Bangkok Post", "Business", "https://www.bangkokpost.com/rss/data/business.xml",
-     {"category": SEA, "require": SEA_ECON_WORDS, "exclude": SEA_EXCLUDE}),
-    # 馬來西亞：Malay Mail（英文）。Money 版含國際新聞，須提到馬來西亞
-    ("Malay Mail", "Money", "https://www.malaymail.com/feed/rss/money",
-     {"category": SEA, "require": SEA_ECON_WORDS, "exclude": SEA_EXCLUDE,
-      "require_place": ["Malaysia", "Bank Negara", "ringgit", "Bursa", "KLCI", "Anwar",
-                        "Putrajaya", "Kuala Lumpur", "Sabah", "Sarawak", "Penang",
-                        "Johor", "Selangor", "Petronas", "Khazanah", "EPF", "MoF"]}),
-    ("Malay Mail", "Malaysia", "https://www.malaymail.com/feed/rss/malaysia",
-     {"category": SEA, "require": SEA_ECON_WORDS, "exclude": SEA_EXCLUDE + [
-         "politic", "election", "Umno"]}),
 ]
 
 # ── Google 新聞補抓 ──────────────────────────────────────
@@ -86,16 +81,24 @@ TW_SITES = {
 ZH_TW = "hl=zh-TW&gl=TW&ceid=TW:zh-Hant"
 
 GOOGLE_NEWS_SEARCHES = [
-    {"query": "租賃 OR 中租 OR 裕融 OR 和潤 OR 租賃公會", "sites": TW_SITES, "edition": ZH_TW},
+    {"query": "中租 OR 裕融 OR 裕隆 OR 新鑫 OR 和潤 OR 租賃業 OR 租賃公會",
+     "sites": TW_SITES, "edition": ZH_TW},
     {"query": "馬來西亞 OR 大馬 OR 令吉 OR 吉隆坡", "sites": TW_SITES, "edition": ZH_TW},
     {"query": "泰國 OR 泰銖 OR 曼谷", "sites": TW_SITES, "edition": ZH_TW},
+    # 馬來西亞：星洲日報（簡體轉繁體；Google 沒有摘要，會盡量用 Bing 補）
+    {"query": "国家银行 OR 令吉 OR 马股 OR 财政部 OR 财案 OR 大马 OR 马来西亚",
+     "sites": {"sinchew.com.my": "星洲日報"}, "edition": ZH_TW, **SEA_SC_OPTS},
 ]
 
 # ── Bing 新聞補抓（含摘要、原文連結）──────────────────────────
 # 每個關鍵字 × 每個網站各搜尋一次（Bing 不支援 OR）
+# 可加的選項同 FEEDS（category / require / require_place / exclude / simplified）
 BING_NEWS_SEARCHES = [
-    {"keywords": ["租賃", "中租", "裕融", "和潤", "租賃公會"], "sites": TW_SITES},
-    {"keywords": ["馬來西亞", "泰國"], "sites": TW_SITES},
+    {"keywords": ["中租", "裕融", "新鑫", "和潤", "租賃業"], "sites": TW_SITES},
+    {"keywords": ["馬來西亞", "大馬", "泰國", "泰銖", "令吉"], "sites": TW_SITES},
+    # 馬來西亞・泰國：東方日報（簡體轉繁體）
+    {"keywords": ["马来西亚经济", "国家银行", "令吉", "马股", "财案", "泰国经济", "泰铢"],
+     "sites": {"orientaldaily.com.my": "東方日報"}, **SEA_SC_OPTS},
 ]
 
 # ── 分類與關鍵字 ─────────────────────────────────────────
@@ -104,12 +107,15 @@ BING_NEWS_SEARCHES = [
 CATEGORIES = [
     {
         "name": "🚗 租賃業情報",
+        # 鎖定台灣主要租賃公司（含子公司）與整體租賃業政策
         "keywords": [
-            "租賃", "融資租賃", "租賃公會", "中租", "裕融", "和潤", "迪和",
-            "合迪", "仲信", "裕富", "台中銀租賃", "兆豐租賃", "華南租賃",
-            "第一金租賃", "上海商銀租賃", "應收帳款", "分期付款", "車貸",
-            "設備融資", "動產擔保",
+            "中租", "迪和", "仲信", "裕融", "裕富", "新鑫", "和潤",
+            "租賃業", "租賃公會",
         ],
+        # 這些字要搭配括號內的字才算（「裕隆」單獨出現多半是汽車新聞）
+        "keywords_if": {
+            "裕隆": ["融資", "租賃", "分期", "車貸", "裕融"],
+        },
         # 「租賃住宅」「包租代管」等房屋租賃不算租賃業
         "exclude": ["租屋", "包租代管", "社會住宅", "租金補貼", "租賃住宅"],
         # 標題含這些字＝贊助、公益、活動等非商業新聞，不收
@@ -130,9 +136,10 @@ CATEGORIES = [
     {
         "name": SEA,
         "keywords": [
-            "馬來西亞", "大馬", "令吉", "吉隆坡", "安華", "國家銀行",
+            "馬來西亞", "大馬", "令吉", "吉隆坡", "安華", "國家銀行", "馬股",
             "泰國", "泰銖", "曼谷", "泰國央行",
         ],
+        "title_must_match": True,  # 標題一定要提到馬來西亞或泰國
         "require_any": [  # 須同時有金融經濟字眼，排除旅遊、社會新聞
             "經濟", "GDP", "央行", "利率", "降息", "升息", "匯率", "通膨",
             "CPI", "出口", "進口", "投資", "貿易", "關稅", "財政", "預算",
@@ -178,8 +185,19 @@ CATEGORIES = [
             "存款", "金融", "股市", "併購", "IPO", "上市", "掛牌", "董事會",
             "資本", "警示帳戶", "詐騙",
         ],
+        # 只收台灣的金融新聞：標題須含下列任一字
+        "require_title_any": [
+            "台股", "臺股", "台灣", "臺灣", "我國", "國內", "國銀", "本國銀行", "金管會",
+            "彭金隆", "央行", "證交所", "櫃買", "集保", "期交所", "新台幣", "投信",
+            "勞退", "勞保", "壽險業", "產險業", "銀行公會", "金控", "台銀", "土銀",
+            "合庫", "一銀", "第一金", "華南", "彰銀", "兆豐", "台企銀", "國泰", "富邦",
+            "中信", "玉山", "台新", "新光", "永豐", "元大", "凱基", "開發金", "上海商銀",
+            "遠銀", "王道", "京城", "台中銀", "安泰", "聯邦", "國票", "群益", "統一",
+            "台積電", "警示帳戶", "打詐", "加權指數", "上市櫃", "興櫃",
+        ],
         # 排除 ETF 行銷、個股盤勢等軟性內容
         "exclude": ["受益人", "績效王", "爆天量", "最夯", "募集", "進場"],
+        "exclude_title": ["熱門", "父母", "小孩", "共好", "公益", "選股"],
         "bonus_sections": ["金融"],
     },
     {
@@ -192,8 +210,20 @@ CATEGORIES = [
         ],
         # 個別公司月營收、參展新聞量太大，排除
         "exclude": ["月營收", "營收年增", "營收創", "參展"],
+        # 國外市場新聞不收
+        "exclude_title": ["美股", "歐股", "日股", "日經", "港股", "陸股", "《國際", "華爾街"],
         "bonus_sections": ["要聞", "產業", "財經"],
     },
+]
+
+# 信件中的分類顯示順序（分類判斷的優先順序仍依 CATEGORIES）
+DISPLAY_ORDER = [
+    "🏦 央行與國家經濟政策",
+    "💰 重大金融時事",
+    "📈 台灣經濟動態",
+    "🚗 租賃業情報",
+    "🇨🇳 大陸重大經濟",
+    SEA,
 ]
 
 # 標題含這些字一律剔除（廣告、生活軟性新聞）

@@ -99,7 +99,7 @@ def fetch_feed(url, retries=1):
 
 def source_filter(title, summary, opts):
     """依來源選項（require / require_place / exclude）篩選，回傳 None = 不收，否則回傳命中數。"""
-    text = (title + " " + summary).lower()
+    text = (title if opts.get("title_only") else title + " " + summary).lower()
     require = [w.lower() for w in opts.get("require", [])]
     place = [w.lower() for w in opts.get("require_place", [])]
     if require and not any(w in text for w in require):
@@ -179,11 +179,17 @@ def collect(since):
                         link = real[0] if real else link
                         if dom not in link or t is None:
                             continue
+                        title = clean_text(e.get("title"))
+                        summary = clean_text(e.get("summary"), 120)
+                        score = source_filter(title, summary, srch)
+                        if score is None:
+                            continue
+                        if srch.get("simplified"):
+                            title, summary = to_traditional(title), to_traditional(summary)
                         it = {
                             "source": source, "section": "Bing新聞", "time": t,
-                            "title": clean_text(e.get("title")), "link": link,
-                            "summary": clean_text(e.get("summary"), 120),
-                            "force_category": srch.get("category"), "score": 0,
+                            "title": title, "link": link, "summary": summary,
+                            "force_category": srch.get("category"), "score": score,
                         }
                         donors.append(it)
                         if t >= since:
@@ -251,9 +257,14 @@ def classify(items):
                 continue
             title_hits = sum(1 for w in c["keywords"] if w in title)
             body_hits = sum(1 for w in c["keywords"] if w in it["summary"])
-            if title_hits == 0 and body_hits < 2:
+            for w, ctx in c.get("keywords_if", {}).items():
+                if w in title and any(x in text for x in ctx):
+                    title_hits += 1
+            if title_hits == 0 and (body_hits < 2 or c.get("title_must_match")):
                 continue  # 標題沒中，內文至少要中 2 個才算
             if c.get("require_any") and not any(w in text for w in c["require_any"]):
+                continue
+            if c.get("require_title_any") and not any(w in title for w in c["require_title_any"]):
                 continue
             if any(w in title for w in c.get("exclude_title", [])):
                 break  # 屬於這個分類但是非商業新聞（贊助、活動等），整則不收
@@ -278,8 +289,9 @@ def render_html(buckets, now, errors):
     parts = [f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="font-family:'Microsoft JhengHei',Arial,sans-serif;color:#222;max-width:760px;margin:auto">
 <h2 style="border-bottom:3px solid #1a5490;padding-bottom:6px">台灣金融經濟新聞摘要｜{now:%Y/%m/%d (%a) %H:%M}</h2>
-<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社、Bangkok Post、Malay Mail｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
-    for name, lst in buckets.items():
+<p style="color:#666;font-size:13px">來源：工商時報、經濟日報、中央社、東方日報、星洲日報｜過去 {config.HOURS_WINDOW} 小時｜共 {total} 則</p>"""]
+    for name in config.DISPLAY_ORDER:
+        lst = buckets.get(name, [])
         parts.append(f'<h3 style="background:#eef3f9;padding:6px 10px;margin-top:24px">{html.escape(name)}（{len(lst)}）</h3>')
         if not lst:
             parts.append('<p style="color:#999;font-size:13px;margin-left:10px">今日無相關新聞</p>')
@@ -350,8 +362,8 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write(body)
     print(f"抓到 {len(raw)} 則，去重後 {len(items)} 則，入選 {total} 則 → {path}")
-    for name, lst in buckets.items():
-        print(f"  {name}: {len(lst)}")
+    for name in config.DISPLAY_ORDER:
+        print(f"  {name}: {len(buckets.get(name, []))}")
     if errors:
         print("抓取失敗：", *errors, sep="\n  ", file=sys.stderr)
 
