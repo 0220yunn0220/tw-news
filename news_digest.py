@@ -263,12 +263,13 @@ def classify(items):
                     title_hits += 1
             if title_hits == 0 and (body_hits < 2 or c.get("title_must_match")):
                 continue  # 標題沒中，內文至少要中 2 個才算
+            if (any(w in title for w in c.get("exclude_title", []))
+                    or any(re.search(r, title) for r in c.get("exclude_title_regex", []))):
+                break  # 屬於這個分類但是不要的內容（贊助活動、股票盤勢等），整則不收，也不轉到其他分類
             if c.get("require_any") and not any(w in text for w in c["require_any"]):
                 continue
             if c.get("require_title_any") and not any(w in title for w in c["require_title_any"]):
                 continue
-            if any(w in title for w in c.get("exclude_title", [])):
-                break  # 屬於這個分類但是非商業新聞（贊助、活動等），整則不收
             score = title_hits * 3 + body_hits
             score += 2 * sum(1 for w in c.get("boost", []) if w in title)
             if it["section"] in c.get("bonus_sections", []):
