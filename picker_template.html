@@ -214,7 +214,7 @@
   //   第 2 頁起：各則新聞連續排列（不分頁）
   //            「N.  標題(來源 YYYY.MM.DD)」14pt 粗體底線 → 內文 12pt 左右對齊、1.5 倍行高、段後空一行
   //            →（有評論才放）評論 → 右對齊「回首頁」連結
-  //   每一頁：浮水印 WATERMARK：Aptos 32pt、黑色透明度 50%、逆時針 45 度、相對邊界水平垂直置中
+  //   每一頁：頁首文字方塊 WATERMARK（見 watermarkHeader）：Aptos 32pt、黑色透明度 50%、逆時針 45 度、置中、文字後方
   var SZ_COVER = 36, SZ_TOC = 26, SZ_TITLE = 28, SZ_BODY = 24;   // Word 的字級單位是半點：36 = 18pt
   var WATERMARK = "日盛台駿國際租賃版權所有";
   var FONTS = '<w:rFonts w:ascii="標楷體" w:hAnsi="標楷體" w:eastAsia="標楷體" w:cs="標楷體" w:hint="eastAsia"/>';
@@ -232,23 +232,45 @@
       '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>' +
       '</wp:inline></w:drawing></w:r>';
   }
-  function watermarkHeader(NS) {
+  // 頁首裡的文字方塊（取代 Word 內建浮水印）：384×42pt、無填滿無框線、逆時針 45 度、
+  // 相對邊界水平垂直置中、放在文字後方；文字 Aptos 32pt 黑色透明度 50%。
+  // 首頁、奇數頁、偶數頁三種頁首各放一個，id 不可重複所以用 n 區分。
+  function watermarkHeader(NS, n) {
+    var W = 4876800, H = 533400;   // 384pt × 42pt（EMU，1pt = 12700）
+    var txt = '<w:txbxContent><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' +
+      '<w:jc w:val="center"/></w:pPr><w:r><w:rPr>' +
+      '<w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Aptos"/>' +
+      '<w:color w:val="000000"/><w:sz w:val="64"/><w:szCs w:val="64"/>' +
+      '<w14:textFill><w14:solidFill><w14:srgbClr w14:val="000000"><w14:alpha w14:val="50000"/></w14:srgbClr></w14:solidFill></w14:textFill>' +
+      '</w:rPr><w:t>' + esc(WATERMARK) + '</w:t></w:r></w:p></w:txbxContent>';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<w:hdr ' + NS + '><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:pict>' +
-      '<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e">' +
-      '<v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/>' +
-      '<v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/>' +
-      '<v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/>' +
-      '<v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas>' +
-      '<v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/>' +
-      '<v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles>' +
-      '<o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>' +
-      '<v:shape id="PowerPlusWaterMarkObject" o:spid="_x0000_s2049" type="#_x0000_t136" ' +
-      'style="position:absolute;margin-left:0;margin-top:0;width:384pt;height:32pt;rotation:315;z-index:-251657216;' +
+      '<w:hdr ' + NS + ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"' +
+      ' xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"' +
+      ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"' +
+      ' xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14">' +
+      '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><mc:AlternateContent>' +
+      '<mc:Choice Requires="wps"><w:drawing>' +
+      '<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="251659264" ' +
+      'behindDoc="1" locked="0" layoutInCell="1" allowOverlap="1">' +
+      '<wp:simplePos x="0" y="0"/>' +
+      '<wp:positionH relativeFrom="margin"><wp:align>center</wp:align></wp:positionH>' +
+      '<wp:positionV relativeFrom="margin"><wp:align>center</wp:align></wp:positionV>' +
+      '<wp:extent cx="' + W + '" cy="' + H + '"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>' +
+      '<wp:docPr id="' + (100 + n) + '" name="浮水印文字方塊 ' + n + '"/><wp:cNvGraphicFramePr/>' +
+      '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">' +
+      '<wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>' +
+      '<a:xfrm rot="18900000"><a:off x="0" y="0"/><a:ext cx="' + W + '" cy="' + H + '"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></wps:spPr>' +
+      '<wps:txbx>' + txt + '</wps:txbx>' +
+      '<wps:bodyPr rot="0" vert="horz" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" anchorCtr="0">' +
+      '<a:noAutofit/></wps:bodyPr></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>' +
+      // 舊版 Word 用的備用寫法（VML 文字方塊）
+      '<mc:Fallback><w:pict><v:shape id="WatermarkBox' + n + '" o:spid="_x0000_s20' + (50 + n) + '" type="#_x0000_t202" ' +
+      'style="position:absolute;margin-left:0;margin-top:0;width:384pt;height:42pt;rotation:315;z-index:-251657216;' +
       'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;' +
-      'mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="black" stroked="f">' +
-      '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;Aptos&quot;;font-size:32pt" string="' + esc(WATERMARK) + '"/>' +
-      '</v:shape></w:pict></w:r></w:p></w:hdr>';
+      'mso-position-vertical-relative:margin;v-text-anchor:middle" filled="f" stroked="f">' +
+      '<v:textbox inset="0,0,0,0">' + txt + '</v:textbox></v:shape></w:pict></mc:Fallback>' +
+      '</mc:AlternateContent></w:r></w:p></w:hdr>';
   }
   function b64bytes(b64) {
     var s = atob(b64), out = new Uint8Array(s.length);
@@ -302,6 +324,9 @@
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
         '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' +
+        '<Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' +
+        '<Override PartName="/word/header3.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' +
+        '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>' +
         "</Types>",
       "_rels/.rels":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -313,6 +338,9 @@
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
         '<Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
+        '<Relationship Id="rIdH1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>' +
+        '<Relationship Id="rIdH2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header3.xml"/>' +
+        '<Relationship Id="rIdSet" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>' +
         (DATA.logo ? '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>' : "") +
         "</Relationships>",
       "word/styles.xml":
@@ -323,13 +351,20 @@
         '<w:spacing w:after="120" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
         "</w:styles>",
-      "word/header1.xml": watermarkHeader(NS),
+      // 頁首：header1＝奇數頁、header2＝首頁、header3＝偶數頁（三個都放同一個文字方塊）
+      "word/header1.xml": watermarkHeader(NS, 1),
+      "word/header2.xml": watermarkHeader(NS, 2),
+      "word/header3.xml": watermarkHeader(NS, 3),
+      "word/settings.xml":
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        "<w:settings " + NS + "><w:evenAndOddHeaders/></w:settings>",
       "word/document.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         "<w:document " + NS + "><w:body>" + body.join("") +
-        '<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:sectPr><w:headerReference w:type="even" r:id="rIdH2"/><w:headerReference w:type="default" r:id="rIdH"/>' +
+        '<w:headerReference w:type="first" r:id="rIdH1"/><w:pgSz w:w="11906" w:h="16838"/>' +
         '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>' +
-        "</w:sectPr></w:body></w:document>"
+        "<w:titlePg/></w:sectPr></w:body></w:document>"
     };
     if (DATA.logo) files["word/media/logo.png"] = b64bytes(DATA.logo.b64);
     return new Blob([zip(files)],
