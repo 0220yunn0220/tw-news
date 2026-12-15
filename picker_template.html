@@ -239,8 +239,9 @@
     var W = 4876800, H = 533400;   // 384pt × 42pt（EMU，1pt = 12700）
     var txt = '<w:txbxContent><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' +
       '<w:jc w:val="center"/></w:pPr><w:r><w:rPr>' +
-      '<w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Aptos"/>' +
-      '<w:color w:val="000000"/><w:sz w:val="64"/><w:szCs w:val="64"/>' +
+      // noProof：不做拼字／文法檢查，字底下才不會出現藍色或紅色波浪線
+      '<w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="Aptos" w:cs="Aptos"/><w:noProof/>' +
+      '<w:color w:val="000000"/><w:sz w:val="64"/><w:szCs w:val="64"/><w:lang w:val="en-US" w:eastAsia="zh-TW"/>' +
       '<w14:textFill><w14:solidFill><w14:srgbClr w14:val="000000"><w14:alpha w14:val="50000"/></w14:srgbClr></w14:solidFill></w14:textFill>' +
       '</w:rPr><w:t>' + esc(WATERMARK) + '</w:t></w:r></w:p></w:txbxContent>';
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
