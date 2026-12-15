@@ -218,13 +218,13 @@
   }
 
   // 版面（依「YYYYMMDD新聞摘錄」PDF 格式；全文標楷體，A4）：
-  //   第 1 頁：公司 LOGO（repo 有 assets/logo.png 才放）→「YYYY/MM/DD 新聞報導摘錄」18pt 粗體底線
+  //   第 1 頁：公司 LOGO（repo 有 assets/logo.png 才放）→「YYYY/MM/DD 新聞報導摘錄」16pt 粗體底線
   //            → 編號目錄 13pt 粗體，標題為藍色底線連結（點了跳到該則）→ 分頁
   //   第 2 頁起：各則新聞連續排列（不分頁）
   //            「N.  標題(來源 YYYY.MM.DD)」14pt 粗體底線 → 內文 12pt 左右對齊、1.5 倍行高、段後空一行
   //            →（有評論才放）評論 → 右對齊「回首頁」連結
   //   每一頁：頁首文字方塊 WATERMARK（見 watermarkHeader）：Aptos 32pt、黑色透明度 50%、逆時針 45 度、置中、文字後方
-  var SZ_COVER = 36, SZ_TOC = 26, SZ_TITLE = 28, SZ_BODY = 24;   // Word 的字級單位是半點：36 = 18pt
+  var SZ_COVER = 32, SZ_TOC = 26, SZ_TITLE = 28, SZ_BODY = 24;   // Word 的字級單位是半點：32 = 16pt
   var WATERMARK = "日盛台駿國際租賃版權所有";
   var FONTS = '<w:rFonts w:ascii="標楷體" w:hAnsi="標楷體" w:eastAsia="標楷體" w:cs="標楷體" w:hint="eastAsia"/>';
 
