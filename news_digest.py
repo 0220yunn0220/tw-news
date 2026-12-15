@@ -326,24 +326,33 @@ def render_html(buckets, now, errors):
 # ── 抓原文重點（給挑選器／Word 用）────────────────────────
 BOILERPLATE = ["隱私", "瀏覽器", "請同意", "立刻加入", "版權所有", "訂閱", "延伸閱讀", "browser",
                "偏好來源", "相關新聞", "加入 Google", "加入Google", "追蹤我們", "點我", "看更多"]
-FULL_MAX = 350   # 重點內容最長字數（會在句號處截斷）
+# 出現這些字的段落代表內文已結束（網站的推薦、版權宣告等）
+STOP_MARKERS = ["相關新聞", "延伸閱讀", "加入Google", "加入 Google", "偏好來源", "熱門", "本網頁已閒置",
+                "選擇與事實", "下載中央社", "本網站之文字", "訂戶獨享", "未經授權", "著作權", "版權所有",
+                "更多新聞", "推薦閱讀", "感興趣", "猜你喜歡", "瀏覽器不支援", "Sdn Bhd", "Berhad", "Follow我們", "WhatsApp", "版权所有", "相关新闻", "延伸阅读", "热门", "看更多", "訂閱", "※"]
+FULL_MAX = 6000  # 全文最長字數（保險上限，一般新聞不會超過）
 
 
 def _paragraphs(page):
     out = []
-    for p in re.findall(r"<p[^>]*>(.*?)</p>", page, re.S):
+    for p in re.findall(r"<p(?:\s[^>]*)?>(.*?)</p>", page, re.S):
         t = clean_text(p)
-        if len(t) >= 20:
+        if len(t) >= 8:
             out.append(t)
     return out
 
 
-def _cut_sentence(t, limit=FULL_MAX):
-    """去掉開頭的記者署名，再截到 limit 字內最後一個句號，避免句子斷在一半。"""
+def _strip_byline(t):
+    """去掉開頭的記者署名：「【時報記者XXX／台北報導】」「（中央社記者XXX台北9日電）」「記者XXX／台北報導」"""
     t = t.strip()
-    # 「【時報記者XXX／台北報導】」「（中央社記者XXX台北9日電）」「經濟日報 記者XXX／台北即時報導」
     t = re.sub(r"^[【（(][^】）)]{0,40}(記者|報導|電)[^】）)]{0,20}[】）)]\s*", "", t)
     t = re.sub(r"^\S{0,8}\s*(特派)?記者\S{1,12}／\S{1,10}(\d{1,2}日)?(電|報導|即時報導)\s*", "", t)
+    return t
+
+
+def _cut_sentence(t, limit=FULL_MAX):
+    """去掉記者署名，超過 limit 字時截到最後一個句號，避免句子斷在一半。"""
+    t = _strip_byline(t)
     if len(t) <= limit:
         return t
     cut = t[:limit]
@@ -351,11 +360,40 @@ def _cut_sentence(t, limit=FULL_MAX):
     return cut[:end + 1] if end > 40 else cut.rstrip() + "…"
 
 
+SOURCE_DOMAINS = {v: k for k, v in config.TW_SITES.items()}
+SOURCE_DOMAINS.update({"星洲日報": "sinchew.com.my", "東方日報": "orientaldaily.com.my"})
+
+
+def resolve_google_link(it):
+    """Google 新聞的連結是轉址，抓不到內文；改用標題到 Bing 新聞找同一則的原文網址。"""
+    dom = SOURCE_DOMAINS.get(it["source"])
+    if not dom:
+        return None
+    n = norm_title(it["title"])
+    url = ("https://www.bing.com/news/search?q=" + quote(f"{it['title']} site:{dom}")
+           + "&format=rss&setlang=zh-TW&cc=TW")
+    try:
+        for e in fetch_feed(url):
+            real = parse_qs(urlparse(e.get("link", "")).query).get("url")
+            link = real[0] if real else e.get("link", "")
+            title = clean_text(e.get("title"))
+            if it.get("simplified"):
+                title = to_traditional(title)
+            if dom in link and difflib.SequenceMatcher(None, n, norm_title(title)).ratio() > 0.8:
+                return link
+    except Exception:
+        pass
+    return None
+
+
 def fetch_full(it):
-    """到原文網頁抓導言（第一段，太短再加第二段），回傳完整句子；失敗回傳 None。"""
+    """到原文網頁抓整篇內文（從導言一路到文章結尾，段落以換行分隔）；失敗回傳 None。"""
     link = it["link"]
     if "news.google.com" in link:
-        return None
+        link = resolve_google_link(it)
+        if not link:
+            return None
+        it["link"] = link
     try:
         import urllib.request
         req = urllib.request.Request(link, headers={
@@ -372,20 +410,23 @@ def fetch_full(it):
         if hint and hint in norm_title(p):
             # 從導言開頭取（去掉前面混入的網站提示文字）
             start = p.find(og[:10]) if og[:10] and og[:10] in p else 0
-            text = p[start:]
-            for nxt in paras[i + 1:i + 3]:
-                if len(text) >= 150:
+            body = [_strip_byline(p[start:])]
+            for nxt in paras[i + 1:]:
+                if any(m in nxt for m in STOP_MARKERS):
                     break
-                if not any(b in nxt for b in BOILERPLATE):
-                    text += nxt
-            return _cut_sentence(text)
+                if any(b in nxt for b in BOILERPLATE):
+                    continue
+                body.append(nxt)
+            # 中央社文末「（編輯：XXX）1141213」
+            body[-1] = re.sub(r"\s*（(編輯|編譯)[:：][^）]*）\s*\d*\s*$", "", body[-1])
+            return _cut_sentence("\n".join(x for x in body if x))
     if og and not og.endswith(("…", "...")):
         return _cut_sentence(og)
     return None
 
 
 def add_full_text(buckets):
-    """入選的新聞平行抓原文重點，存到 it["full"]；抓不到就用摘要。"""
+    """入選的新聞平行抓原文全文，存到 it["full"]；抓不到就用摘要。"""
     from concurrent.futures import ThreadPoolExecutor
     items = [it for lst in buckets.values() for it in lst]
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -399,7 +440,7 @@ def add_full_text(buckets):
             ok += 1
         else:
             it["full"] = it["summary"]
-    print(f"原文重點：{ok}/{len(items)} 則抓到完整導言")
+    print(f"原文全文：{ok}/{len(items)} 則抓到全文")
 
 
 # ── 新聞挑選器網頁 ─────────────────────────────────────

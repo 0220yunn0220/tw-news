@@ -101,7 +101,7 @@
         '<div class="body">' +
         '  <a class="title" target="_blank" rel="noopener"></a>' +
         '  <div class="meta"></div>' +
-        '  <textarea rows="4" placeholder="（無摘要，可自行輸入）"></textarea>' +
+        '  <textarea rows="6" placeholder="（無內文，可自行輸入）"></textarea>' +
         '  <div class="note"><input placeholder="📝 評論（選填，會放進簡報）"></div>' +
         '</div>';
       var cb = box.querySelector("input[type=checkbox]");
@@ -231,7 +231,11 @@
                      { pageBreak: true, after: 200 }));
       // 「回首頁」放在標題後面（確保跟這則新聞同一頁），用框固定顯示在頁面右下角
       body.push(para(anchorLink("home", "回首頁", { size: SZ_BODY }), { bottomRight: true, align: "right", after: 0 }));
-      if (it.summary) body.push(para(run(it.summary, { size: SZ_BODY })));
+      // 全文每一段各自成一個段落
+      (it.summary || "").split(/\n+/).forEach(function (t) {
+        t = t.trim();
+        if (t) body.push(para(run(t, { size: SZ_BODY }), { after: 120 }));
+      });
       if (it.note) body.push(para(run("評論：", { bold: true, size: SZ_BODY }) + run(it.note, { size: SZ_BODY })));
       body.push(para('<w:hyperlink r:id="' + rid + '" w:history="1">' + linkRun("點此閱讀原文", { size: SZ_BODY }) +
                      "</w:hyperlink>", { before: 120 }));
