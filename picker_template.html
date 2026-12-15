@@ -122,13 +122,22 @@
   });
 
   function setOn(id, on) { (state[id] = state[id] || {}).on = on; }
+  // 新聞日期 YYYY.MM.DD（標題後括號用）；舊資料沒有 date 時，用「MM/DD HH:MM」加上當天年份推算
+  function newsDate(it) {
+    if (it.date) return it.date;
+    var m = /^(\d{2})\/(\d{2})/.exec(it.time || "");
+    if (!m) return "";
+    var y = +DATA.date_key.slice(0, 4), md = DATA.date_key.slice(4, 6);
+    if (m[1] === "12" && md === "01") y -= 1;   // 跨年：1 月的簡報收到 12 月的新聞
+    return y + "." + m[1] + "." + m[2];
+  }
   function selected() {
     var out = [];
     DATA.categories.forEach(function (cat) {
       var items = cat.items.filter(function (it) { return state[it.id] && state[it.id].on; })
         .map(function (it) {
           var s = state[it.id];
-          return { title: it.title, link: it.link, source: it.source, time: it.time,
+          return { title: it.title, link: it.link, source: it.source, time: it.time, date: newsDate(it),
                    summary: s.summary != null ? s.summary : it.summary, note: s.note || "" };
         });
       if (items.length) out.push({ name: cat.name, items: items });
