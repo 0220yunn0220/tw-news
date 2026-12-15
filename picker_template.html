@@ -214,7 +214,7 @@
   //   第 2 頁起：各則新聞連續排列（不分頁）
   //            「N.  標題(來源 YYYY.MM.DD)」14pt 粗體底線 → 內文 12pt 左右對齊、1.5 倍行高、段後空一行
   //            →（有評論才放）評論 → 右對齊「回首頁」連結
-  //   每一頁：斜向淺灰半透明浮水印 WATERMARK
+  //   每一頁：浮水印 WATERMARK：Aptos 32pt、黑色透明度 50%、逆時針 45 度、相對邊界水平垂直置中
   var SZ_COVER = 36, SZ_TOC = 26, SZ_TITLE = 28, SZ_BODY = 24;   // Word 的字級單位是半點：36 = 18pt
   var WATERMARK = "日盛台駿國際租賃版權所有";
   var FONTS = '<w:rFonts w:ascii="標楷體" w:hAnsi="標楷體" w:eastAsia="標楷體" w:cs="標楷體" w:hint="eastAsia"/>';
@@ -244,10 +244,10 @@
       '<v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles>' +
       '<o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>' +
       '<v:shape id="PowerPlusWaterMarkObject" o:spid="_x0000_s2049" type="#_x0000_t136" ' +
-      'style="position:absolute;margin-left:0;margin-top:0;width:440pt;height:48pt;rotation:315;z-index:-251657216;' +
+      'style="position:absolute;margin-left:0;margin-top:0;width:384pt;height:32pt;rotation:315;z-index:-251657216;' +
       'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;' +
-      'mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#a6a6a6" stroked="f">' +
-      '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;新細明體&quot;;font-size:1pt" string="' + esc(WATERMARK) + '"/>' +
+      'mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="black" stroked="f">' +
+      '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;Aptos&quot;;font-size:32pt" string="' + esc(WATERMARK) + '"/>' +
       '</v:shape></w:pict></w:r></w:p></w:hdr>';
   }
   function b64bytes(b64) {
