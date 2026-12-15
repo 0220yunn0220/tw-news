@@ -208,7 +208,7 @@
     return '<w:hyperlink w:anchor="' + anchor + '" w:history="1">' + linkRun(text, o) + "</w:hyperlink>";
   }
 
-  // 版面（依「YYYYMMDD新聞摘錄」PDF 格式；中文新細明體、英數 Times New Roman，A4）：
+  // 版面（依「YYYYMMDD新聞摘錄」PDF 格式；全文標楷體，A4）：
   //   第 1 頁：公司 LOGO（repo 有 assets/logo.png 才放）→「YYYY/MM/DD 新聞報導摘錄」18pt 粗體底線
   //            → 編號目錄 13pt 粗體，標題為藍色底線連結（點了跳到該則）→ 分頁
   //   第 2 頁起：各則新聞連續排列（不分頁）
@@ -217,7 +217,7 @@
   //   每一頁：斜向淺灰半透明浮水印 WATERMARK
   var SZ_COVER = 36, SZ_TOC = 26, SZ_TITLE = 28, SZ_BODY = 24;   // Word 的字級單位是半點：36 = 18pt
   var WATERMARK = "日盛台駿國際租賃版權所有";
-  var FONTS = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="新細明體" w:cs="Times New Roman"/>';
+  var FONTS = '<w:rFonts w:ascii="標楷體" w:hAnsi="標楷體" w:eastAsia="標楷體" w:cs="標楷體" w:hint="eastAsia"/>';
 
   function logoRun() {
     var w = 1440000, h = Math.round(w * DATA.logo.h / DATA.logo.w);   // 寬 4 cm（EMU）
@@ -247,7 +247,7 @@
       'style="position:absolute;margin-left:0;margin-top:0;width:440pt;height:48pt;rotation:315;z-index:-251657216;' +
       'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;' +
       'mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#a6a6a6" stroked="f">' +
-      '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;新細明體&quot;;font-size:1pt" string="' + esc(WATERMARK) + '"/>' +
+      '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;標楷體&quot;;font-size:1pt" string="' + esc(WATERMARK) + '"/>' +
       '</v:shape></w:pict></w:r></w:p></w:hdr>';
   }
   function b64bytes(b64) {
