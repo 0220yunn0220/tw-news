@@ -49,8 +49,10 @@ https://0220yunn0220.github.io/tw-news/
 - 勾選要的新聞，可修改摘要、加評論，按「產生 Word 簡報」下載 `.docx`
 - Word 檔在瀏覽器內產生，不經過任何伺服器；勾選狀態存在自己電腦的瀏覽器
 - 網頁每天跟著信件更新（只保留當天）
-- Word 版面（全文標楷體）：首頁「YYYY/MM/DD新聞報導摘錄」20pt 靠左＋所選標題清單 16pt（可點，跳到該則）；
-  之後一則一頁：「1. 標題」16pt、重點內容 12pt（原文導言）；新聞頁右下角「回首頁」連結（首頁不放）
+- Word 版面依 `templates/新聞格式規範.md`（樣張：`templates/新聞摘錄模板.docx`）：
+  首頁 LOGO＋「YYYY/MM/DD 新聞報導摘錄」＋可點的編號目錄；之後各則新聞連續排列，
+  標題「N. 標題(來源 YYYY.MM.DD)」、內文左右對齊、每則結尾「回首頁」；每頁有「日盛台駿國際租賃版權所有」浮水印
+- 公司 LOGO：把 PNG 檔放在 `assets/logo.png` 就會出現在 Word 首頁
 - 網頁由 `picker_template.html` 產生，Word 版面在這個檔案的 `buildDocx` 調整
 - 只想更新網頁不寄信：Actions →「每日金融新聞摘要」→ Run workflow，取消勾選「是否寄信」
 

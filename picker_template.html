@@ -46,7 +46,7 @@
 <body>
 <header>
   <h1>📝 新聞挑選器｜__DATE__</h1>
-  <p>勾選要放進簡報的新聞 → 可修改摘要、加註評論 → 按下方「產生 Word 簡報」（首頁列出所選標題，之後一則一頁）</p>
+  <p>勾選要放進簡報的新聞 → 可修改摘要、加註評論 → 按下方「產生 Word 簡報」（首頁列出所選標題，之後依序排列各則新聞）</p>
 </header>
 <main>
   <div class="help">💡 勾選後摘要可直接修改，也可在「評論」欄加上自己的看法。勾選狀態會自動記在這台電腦的瀏覽器，關掉重開不會消失。</div>
@@ -158,7 +158,7 @@
     var blob = buildDocx(selected());
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "NewsBrief_" + DATA.date_key + ".docx";
+    a.download = DATA.date_key + "新聞摘錄.docx";
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
   };
@@ -183,11 +183,13 @@
   function para(inner, o) {
     o = o || {};
     var pr = "";
+    // 子元素順序依 Word 規格：keepNext → pageBreakBefore → tabs → spacing → ind → jc
+    if (o.keepNext) pr += "<w:keepNext/>";
     if (o.pageBreak) pr += "<w:pageBreakBefore/>";
-    // 固定在頁面右下角的框（用來放「回首頁」，放在內文裡才點得到；頁尾的連結在 Word 裡點不到）
-    if (o.bottomRight) pr += '<w:framePr w:w="1600" w:wrap="around" w:vAnchor="margin" w:hAnchor="margin" w:xAlign="right" w:yAlign="bottom"/>';
+    if (o.indent) pr += '<w:tabs><w:tab w:val="left" w:pos="' + o.indent + '"/></w:tabs>';
     pr += '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 120 : o.after) + '"' +
           (o.line ? ' w:line="' + o.line + '" w:lineRule="auto"' : "") + "/>";
+    if (o.indent) pr += '<w:ind w:left="' + o.indent + '" w:hanging="' + o.indent + '"/>';
     if (o.align) pr += '<w:jc w:val="' + o.align + '"/>';
     return "<w:p><w:pPr>" + pr + "</w:pPr>" + inner + "</w:p>";
   }
@@ -206,52 +208,100 @@
     return '<w:hyperlink w:anchor="' + anchor + '" w:history="1">' + linkRun(text, o) + "</w:hyperlink>";
   }
 
-  // 版面（全文標楷體）：
-  //   第 1 頁（首頁）：「YYYY/MM/DD新聞報導摘錄」20pt 靠左，下方列出所選新聞標題 16pt（點了跳到該則新聞頁）
-  //   之後一則新聞一頁：「1. 標題」16pt，接著重點內容 12pt；頁面右下角「回首頁」連結
-  var SZ_COVER = 40, SZ_TITLE = 32, SZ_BODY = 24;   // Word 的字級單位是半點：40 = 20pt
+  // 版面（依「YYYYMMDD新聞摘錄」PDF 格式；中文新細明體、英數 Times New Roman，A4）：
+  //   第 1 頁：公司 LOGO（repo 有 assets/logo.png 才放）→「YYYY/MM/DD 新聞報導摘錄」18pt 粗體底線
+  //            → 編號目錄 13pt 粗體，標題為藍色底線連結（點了跳到該則）→ 分頁
+  //   第 2 頁起：各則新聞連續排列（不分頁）
+  //            「N.  標題(來源 YYYY.MM.DD)」14pt 粗體底線 → 內文 12pt 左右對齊、1.5 倍行高、段後空一行
+  //            →（有評論才放）評論 → 右對齊「回首頁」連結
+  //   每一頁：斜向淺灰半透明浮水印 WATERMARK
+  var SZ_COVER = 36, SZ_TOC = 26, SZ_TITLE = 28, SZ_BODY = 24;   // Word 的字級單位是半點：36 = 18pt
+  var WATERMARK = "日盛台駿國際租賃版權所有";
+  var FONTS = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="新細明體" w:cs="Times New Roman"/>';
+
+  function logoRun() {
+    var w = 1440000, h = Math.round(w * DATA.logo.h / DATA.logo.w);   // 寬 4 cm（EMU）
+    return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">' +
+      '<wp:extent cx="' + w + '" cy="' + h + '"/><wp:docPr id="1" name="Logo"/>' +
+      '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+      '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+      '<pic:nvPicPr><pic:cNvPr id="1" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>' +
+      '<pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+      '<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + w + '" cy="' + h + '"/></a:xfrm>' +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>' +
+      '</wp:inline></w:drawing></w:r>';
+  }
+  function watermarkHeader(NS) {
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:hdr ' + NS + '><w:p><w:pPr><w:spacing w:after="0"/></w:pPr><w:r><w:pict>' +
+      '<v:shapetype id="_x0000_t136" coordsize="21600,21600" o:spt="136" adj="10800" path="m@7,l@8,m@5,21600l@6,21600e">' +
+      '<v:formulas><v:f eqn="sum #0 0 10800"/><v:f eqn="prod #0 2 1"/><v:f eqn="sum 21600 0 @1"/>' +
+      '<v:f eqn="sum 0 0 @2"/><v:f eqn="sum 21600 0 @3"/><v:f eqn="if @0 @3 0"/><v:f eqn="if @0 21600 @1"/>' +
+      '<v:f eqn="if @0 0 @2"/><v:f eqn="if @0 @4 21600"/><v:f eqn="mid @5 @6"/><v:f eqn="mid @8 @5"/>' +
+      '<v:f eqn="mid @7 @8"/><v:f eqn="mid @6 @7"/><v:f eqn="sum @6 0 @5"/></v:formulas>' +
+      '<v:path textpathok="t" o:connecttype="custom" o:connectlocs="@9,0;@10,10800;@11,21600;@12,10800" o:connectangles="270,180,90,0"/>' +
+      '<v:textpath on="t" fitshape="t"/><v:handles><v:h position="#0,bottomRight" xrange="6629,14971"/></v:handles>' +
+      '<o:lock v:ext="edit" text="t" shapetype="t"/></v:shapetype>' +
+      '<v:shape id="PowerPlusWaterMarkObject" o:spid="_x0000_s2049" type="#_x0000_t136" ' +
+      'style="position:absolute;margin-left:0;margin-top:0;width:440pt;height:48pt;rotation:315;z-index:-251657216;' +
+      'mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;' +
+      'mso-position-vertical-relative:margin" o:allowincell="f" fillcolor="#a6a6a6" stroked="f">' +
+      '<v:fill opacity=".5"/><v:textpath style="font-family:&quot;新細明體&quot;;font-size:1pt" string="' + esc(WATERMARK) + '"/>' +
+      '</v:shape></w:pict></w:r></w:p></w:hdr>';
+  }
+  function b64bytes(b64) {
+    var s = atob(b64), out = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
 
   function buildDocx(cats) {
-    var rels = [], body = [], items = [];
+    var body = [], items = [];
     cats.forEach(function (c) { c.items.forEach(function (it) { items.push(it); }); });
 
-    // 首頁
-    body.push(para(bookmark(0, "home", run(DATA.date_slash + "新聞報導摘錄", { bold: true, underline: true, size: SZ_COVER })),
-                   { after: 240 }));
+    // ── 第 1 頁：LOGO、標題、目錄 ──
+    if (DATA.logo) body.push(para(logoRun(), { before: 240, after: 480 }));
+    body.push(para(bookmark(0, "home", run(DATA.date_slash + " 新聞報導摘錄", { bold: true, underline: true, size: SZ_COVER })),
+                   { before: DATA.logo ? 0 : 600, after: 480 }));
     items.forEach(function (it, i) {
-      body.push(para(anchorLink("news" + (i + 1), (i + 1) + ". " + it.title, { size: SZ_TITLE }),
-                     { after: 40, line: 276 }));
+      body.push(para(run((i + 1) + ".\t", { bold: true, size: SZ_TOC }) +
+                     anchorLink("news" + (i + 1), it.title, { bold: true, size: SZ_TOC }),
+                     { after: 40, line: 276, indent: 400 }));
     });
 
-    // 一則新聞一頁
+    // ── 第 2 頁起：各則新聞連續排列 ──
     items.forEach(function (it, i) {
-      var n = i + 1, rid = "rIdL" + n;
-      rels.push('<Relationship Id="' + rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="' + esc(it.link) + '" TargetMode="External"/>');
-      body.push(para(bookmark(n, "news" + n, run(n + ". " + it.title, { bold: true, underline: true, size: SZ_TITLE })),
-                     { pageBreak: true, after: 200 }));
-      // 「回首頁」放在標題後面（確保跟這則新聞同一頁），用框固定顯示在頁面右下角
-      body.push(para(anchorLink("home", "回首頁", { size: SZ_BODY }), { bottomRight: true, align: "right", after: 0 }));
+      var n = i + 1;
+      var head = run(n + ".\t", { bold: true, size: SZ_TITLE }) +
+                 run(it.title + "(" + it.source + (it.date ? " " + it.date : "") + ")",
+                     { bold: true, underline: true, size: SZ_TITLE });
+      body.push(para(bookmark(n, "news" + n, head),
+                     { pageBreak: n === 1, before: n === 1 ? 0 : 360, after: 240, indent: 440, keepNext: true }));
       // 全文每一段各自成一個段落
       (it.summary || "").split(/\n+/).forEach(function (t) {
         t = t.trim();
-        if (t) body.push(para(run(t, { size: SZ_BODY }), { after: 120 }));
+        if (t) body.push(para(run(t, { size: SZ_BODY }), { after: 240, line: 360, align: "both" }));
       });
-      if (it.note) body.push(para(run("評論：", { bold: true, size: SZ_BODY }) + run(it.note, { size: SZ_BODY })));
-      body.push(para('<w:hyperlink r:id="' + rid + '" w:history="1">' + linkRun("點此閱讀原文", { size: SZ_BODY }) +
-                     "</w:hyperlink>", { before: 120 }));
+      if (it.note) body.push(para(run("評論：", { bold: true, size: SZ_BODY }) + run(it.note, { size: SZ_BODY }),
+                                  { after: 240, line: 360, align: "both" }));
+      body.push(para(anchorLink("home", "回首頁", { size: SZ_BODY }), { align: "right", after: 240 }));
     });
 
     var NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' +
-             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
-    var KAI = '<w:rFonts w:ascii="標楷體" w:hAnsi="標楷體" w:eastAsia="標楷體" w:cs="標楷體" w:hint="eastAsia"/>';
+             'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ' +
+             'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ' +
+             'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"';
     var files = {
       "[Content_Types].xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Default Extension="png" ContentType="image/png"/>' +
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+        '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' +
         "</Types>",
       "_rels/.rels":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -262,22 +312,26 @@
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rIdS" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-        rels.join("") + "</Relationships>",
+        '<Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' +
+        (DATA.logo ? '<Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>' : "") +
+        "</Relationships>",
       "word/styles.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-        "<w:styles " + NS + "><w:docDefaults><w:rPrDefault><w:rPr>" + KAI +
+        "<w:styles " + NS + "><w:docDefaults><w:rPrDefault><w:rPr>" + FONTS +
         '<w:sz w:val="' + SZ_BODY + '"/><w:szCs w:val="' + SZ_BODY + '"/><w:lang w:val="en-US" w:eastAsia="zh-TW"/>' +
         "</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>" +
         '<w:spacing w:after="120" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
         '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
         "</w:styles>",
+      "word/header1.xml": watermarkHeader(NS),
       "word/document.xml":
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         "<w:document " + NS + "><w:body>" + body.join("") +
-        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
-        '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
+        '<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:pgSz w:w="11906" w:h="16838"/>' +
+        '<w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="720" w:footer="720" w:gutter="0"/>' +
         "</w:sectPr></w:body></w:document>"
     };
+    if (DATA.logo) files["word/media/logo.png"] = b64bytes(DATA.logo.b64);
     return new Blob([zip(files)],
       { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   }
@@ -302,7 +356,7 @@
     function u16(v) { return [v & 255, (v >>> 8) & 255]; }
     function u32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
     Object.keys(files).forEach(function (name) {
-      var nb = enc.encode(name), data = enc.encode(files[name]), crc = crc32(data);
+      var nb = enc.encode(name), data = typeof files[name] === "string" ? enc.encode(files[name]) : files[name], crc = crc32(data);
       var common = [].concat(u16(20), u16(0x0800), u16(0), u16(0), u16(0x21),
                              u32(crc), u32(data.length), u32(data.length), u16(nb.length), u16(0));
       var local = new Uint8Array([].concat(u32(0x04034b50), common));

@@ -448,6 +448,22 @@ SOURCES_LABEL = "工商時報、經濟日報、中央社、東方日報、星洲
 WEEKDAYS = "一二三四五六日"
 
 
+def _load_logo():
+    """有 assets/logo.png 就放進 Word 首頁（base64 + 寬高）；沒有就不放。"""
+    import base64
+    import struct
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "logo.png")
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as f:
+        b = f.read()
+    if b[:8] != b"\x89PNG\r\n\x1a\n":
+        print("assets/logo.png 不是 PNG 檔，略過 LOGO")
+        return None
+    w, h = struct.unpack(">II", b[16:24])
+    return {"b64": base64.b64encode(b).decode("ascii"), "w": w, "h": h}
+
+
 def render_picker(buckets, now):
     """產生「新聞挑選器」網頁：勾選新聞後在瀏覽器直接產生 Word 簡報。"""
     import hashlib
@@ -461,6 +477,7 @@ def render_picker(buckets, now):
                 "id": hashlib.md5(it["link"].encode("utf-8")).hexdigest()[:10],
                 "title": it["title"], "summary": it.get("full") or it["summary"], "link": it["link"],
                 "source": src, "time": f'{it["time"]:%m/%d %H:%M}',
+                "date": f'{it["time"]:%Y.%m.%d}',
             })
         cats.append({"name": name, "items": items})
     data = {
@@ -469,6 +486,7 @@ def render_picker(buckets, now):
         "date_slash": f"{now:%Y/%m/%d}",
         "sources": SOURCES_LABEL,
         "categories": cats,
+        "logo": _load_logo(),
     }
     # 避免新聞內容提前結束 <script> 區塊
     payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
